@@ -1,0 +1,353 @@
+@define-color dp_panel rgba(40, 42, 46, 0.96);
+@define-color dp_well rgba(26, 28, 34, 0.78);
+@define-color dp_border alpha(#d8dee9, 0.14);
+@define-color dp_fg #eceff4;
+@define-color dp_dim #9aa5b9;
+@define-color dp_tile rgba(59, 66, 82, 0.42);
+@define-color dp_tile_border alpha(#d8dee9, 0.09);
+@define-color dp_tile_hover rgba(76, 86, 106, 0.65);
+@define-color dp_accent #88c0d0;
+@define-color dp_ok #a3be8c;
+@define-color dp_held #ebcb8b;
+@define-color dp_bad #bf616a;
+
+window.daypress {
+    background-color: transparent;
+}
+
+.panel {
+    background-color: @dp_panel;
+    color: @dp_fg;
+    border: 1px solid @dp_border;
+    border-radius: 14px;
+    padding: 14px 16px 12px 16px;
+}
+
+.lamp {
+    font-size: 20px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    background-color: @dp_well;
+    color: @dp_ok;
+}
+
+.lamp.pinned {
+    color: @dp_held;
+}
+
+.lamp.low {
+    color: @dp_held;
+}
+
+.lamp.error {
+    color: @dp_bad;
+}
+
+.brand {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.6px;
+    color: @dp_accent;
+}
+
+.sub {
+    font-size: 12px;
+    color: @dp_dim;
+}
+
+.chip {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background-color: alpha(@dp_ok, 0.16);
+    color: @dp_ok;
+}
+
+.chip.pinned {
+    background-color: alpha(@dp_held, 0.16);
+    color: @dp_held;
+}
+
+.chip.low {
+    background-color: alpha(@dp_held, 0.16);
+    color: @dp_held;
+}
+
+.chip.error {
+    background-color: alpha(@dp_bad, 0.16);
+    color: @dp_bad;
+}
+
+.notice {
+    font-size: 11px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background-color: alpha(@dp_accent, 0.14);
+    color: @dp_fg;
+}
+
+.notice.bad {
+    background-color: alpha(@dp_bad, 0.18);
+    color: @dp_bad;
+}
+
+.tabs button {
+    background-color: @dp_well;
+    color: @dp_dim;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 5px 8px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.tabs button:hover {
+    color: @dp_fg;
+    background-color: @dp_tile_hover;
+}
+
+.tabs button.active {
+    background-color: alpha(@dp_accent, 0.18);
+    color: @dp_fg;
+    border-color: alpha(@dp_accent, 0.45);
+}
+
+.card {
+    background-color: @dp_well;
+    border: 1px solid @dp_tile_border;
+    border-radius: 10px;
+    padding: 10px 12px;
+}
+
+.preview-frame {
+    background-color: #161a21;
+    border: 1px solid @dp_border;
+    border-radius: 10px;
+    padding: 2px;
+}
+
+.species-latin {
+    font-family: serif;
+    font-style: italic;
+    font-size: 16px;
+    font-weight: 700;
+    color: @dp_fg;
+}
+
+.species-common {
+    font-size: 12px;
+    font-weight: 600;
+    color: @dp_ok;
+}
+
+.species-meta {
+    font-size: 11px;
+    color: @dp_dim;
+}
+
+.key-tag {
+    font-size: 10px;
+    font-weight: 700;
+    color: @dp_accent;
+}
+
+.cat-badge {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background-color: @dp_tile;
+    border: 1px solid @dp_tile_border;
+    color: @dp_fg;
+}
+
+button.action {
+    background-color: @dp_tile;
+    color: @dp_fg;
+    border: 1px solid @dp_tile_border;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+button.action:hover {
+    background-color: @dp_tile_hover;
+    border-color: alpha(@dp_accent, 0.45);
+}
+
+button.action.active {
+    background-color: alpha(@dp_accent, 0.22);
+    border-color: @dp_accent;
+    color: @dp_fg;
+}
+
+button.action.danger {
+    color: @dp_bad;
+}
+
+button.action.danger:hover {
+    background-color: alpha(@dp_bad, 0.2);
+    border-color: @dp_bad;
+}
+
+.pill {
+    background-color: @dp_tile;
+    color: @dp_dim;
+    border: 1px solid @dp_tile_border;
+    border-radius: 999px;
+    padding: 3px 8px;
+    min-width: 0;
+    min-height: 0;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.pill:hover {
+    background-color: @dp_tile_hover;
+    color: @dp_fg;
+}
+
+.pill.active {
+    background-color: alpha(@dp_accent, 0.22);
+    border-color: @dp_accent;
+    color: @dp_fg;
+}
+
+button.month-tile {
+    background-color: @dp_well;
+    border: 1px solid @dp_tile_border;
+    border-radius: 8px;
+    padding: 3px 5px;
+    min-height: 0;
+}
+
+button.month-tile:hover {
+    background-color: @dp_tile_hover;
+}
+
+button.month-tile.active {
+    background-color: alpha(@dp_accent, 0.16);
+    border-color: @dp_accent;
+}
+
+.month-short {
+    font-size: 11px;
+    font-weight: 700;
+    color: @dp_fg;
+}
+
+.month-count {
+    font-size: 10px;
+    color: @dp_dim;
+}
+
+.cal-head {
+    font-size: 10px;
+    font-weight: 700;
+    color: @dp_dim;
+}
+
+button.day-tile {
+    background-color: @dp_well;
+    border: 1px solid @dp_tile_border;
+    border-radius: 6px;
+    padding: 2px 2px;
+    min-width: 0;
+    min-height: 24px;
+}
+
+button.day-tile:hover {
+    background-color: @dp_tile_hover;
+}
+
+button.day-tile.selected {
+    background-color: alpha(@dp_accent, 0.18);
+    border-color: @dp_accent;
+}
+
+button.day-tile.today {
+    border-color: @dp_ok;
+}
+
+button.day-tile.empty-day {
+    opacity: 0.45;
+}
+
+.day-num {
+    font-size: 11px;
+    font-weight: 600;
+    color: @dp_fg;
+}
+
+.bias-row {
+    background-color: @dp_well;
+    border: 1px solid @dp_tile_border;
+    border-radius: 8px;
+    padding: 5px 6px;
+}
+
+button.bias-seg {
+    background-color: @dp_tile;
+    color: @dp_dim;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    padding: 2px 5px;
+    font-size: 10px;
+    font-weight: 700;
+    min-width: 0;
+    min-height: 0;
+}
+
+button.bias-seg:hover {
+    color: @dp_fg;
+}
+
+button.bias-seg.active {
+    background-color: alpha(@dp_accent, 0.24);
+    border-color: @dp_accent;
+    color: @dp_fg;
+}
+
+button.plate-card {
+    background-color: @dp_well;
+    border: 1px solid @dp_tile_border;
+    border-radius: 9px;
+    padding: 6px;
+}
+
+button.plate-card:hover {
+    background-color: @dp_tile_hover;
+    border-color: alpha(@dp_accent, 0.45);
+}
+
+button.plate-card.current {
+    border-color: @dp_ok;
+}
+
+button.plate-card.flagged {
+    border-color: alpha(@dp_bad, 0.55);
+}
+
+.section-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    color: @dp_dim;
+}
+
+.foot {
+    font-size: 10px;
+    color: @dp_dim;
+    padding-top: 2px;
+}
+
+.dim {
+    color: @dp_dim;
+}
+
+.small {
+    font-size: 11px;
+}

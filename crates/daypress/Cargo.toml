@@ -1,0 +1,25 @@
+[package]
+name = "daypress"
+description = "CLI and Waybar lamp module for daily botanical vector wallpapers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[[bin]]
+name = "daypress"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+bar-anchor.workspace = true
+chrono.workspace = true
+daypress-core = { path = "../daypress-core" }
+libc.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

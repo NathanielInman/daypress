@@ -1,0 +1,23 @@
+[package]
+name = "daypress-core"
+description = "Core library for Daypress: almanac, selection state, OKLCH grading, SVG rendering, de-matted tracing, and Waybar support"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+bar-anchor.workspace = true
+chrono.workspace = true
+image.workspace = true
+resvg.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

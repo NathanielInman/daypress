@@ -1,0 +1,130 @@
+//! Configuration model stored in `~/.config/daypress/config.toml`.
+
+use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CycleMode {
+    /// Consumes unseen plates without repeating until stock runs out (`stock-check` warns < min_stock_days).
+    #[default]
+    Almanac,
+    /// Loops over seasonal plates deterministically year after year (for curated 365-plate sets).
+    Annual,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BarConfig {
+    pub namespace: String,
+    pub drawer_width: i32,
+}
+
+impl Default for BarConfig {
+    fn default() -> Self {
+        Self { namespace: "waybar".to_string(), drawer_width: 404 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ThemeSyncConfig {
+    /// `"waybar"` reads palette + font from `~/.config/waybar/style.css`; `"none"` keeps built-in CSS.
+    pub from: String,
+    pub font: Option<String>,
+    pub accent: Option<String>,
+}
+
+impl Default for ThemeSyncConfig {
+    fn default() -> Self {
+        Self { from: "waybar".to_string(), font: None, accent: None }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub theme: String,
+    pub custom_bg: Option<String>,
+    pub nord_embrace: f64,
+    pub show_card: bool,
+    pub show_matte: bool,
+    pub width: u32,
+    pub height: u32,
+    pub min_stock_days: usize,
+    pub cycle: CycleMode,
+    pub apply_cmd: String,
+    pub plates_dir: Option<String>,
+    pub bar: BarConfig,
+    pub theme_sync: ThemeSyncConfig,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            theme: "nord".to_string(),
+            custom_bg: None,
+            nord_embrace: 0.90,
+            show_card: true,
+            show_matte: true,
+            width: 2560,
+            height: 1440,
+            min_stock_days: 7,
+            cycle: CycleMode::Almanac,
+            apply_cmd: "awww img {path} --transition-type fade --transition-duration 2".to_string(),
+            plates_dir: None,
+            bar: BarConfig::default(),
+            theme_sync: ThemeSyncConfig::default(),
+        }
+    }
+}
+
+impl Config {
+    /// Load configuration from `path`, returning `Config::default()` if the file does not exist.
+    pub fn load(path: &Path) -> Result<Self> {
+        match std::fs::read_to_string(path) {
+            Ok(raw) => toml::from_str(&raw)
+                .with_context(|| format!("invalid config at {}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e).with_context(|| format!("reading config {}", path.display())),
+        }
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let raw = toml::to_string_pretty(self)?;
+        std::fs::write(path, raw)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_config_uses_defaults() {
+        let cfg = Config::load(Path::new("/tmp/nonexistent-daypress-cfg-4821.toml")).unwrap();
+        assert_eq!(cfg.theme, "nord");
+        assert_eq!(cfg.width, 2560);
+        assert_eq!(cfg.height, 1440);
+        assert_eq!(cfg.min_stock_days, 7);
+        assert!(cfg.show_card);
+        assert!(cfg.show_matte);
+    }
+
+    #[test]
+    fn partial_toml_keeps_defaults() {
+        let tmp = std::env::temp_dir().join("daypress_partial_cfg_test.toml");
+        std::fs::write(&tmp, "theme = \"gruvbox\"\nshow_card = false\n").unwrap();
+        let cfg = Config::load(&tmp).unwrap();
+        let _ = std::fs::remove_file(&tmp);
+        assert_eq!(cfg.theme, "gruvbox");
+        assert!(!cfg.show_card);
+        assert_eq!(cfg.width, 2560);
+        assert_eq!(cfg.bar.namespace, "waybar");
+    }
+}
