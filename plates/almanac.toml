@@ -1,0 +1,796 @@
+[[plate]]
+id = "taxus-baccata"
+number = 1
+latin = "Taxus baccata"
+common = "English Yew"
+family = "Taxaceae"
+category = "conifer"
+months = [11, 12, 1, 2]
+day_slot = "12-01"
+tags = ["evergreen", "winter", "aril"]
+id_key = "Flat 2-ranked needles; fleshy open scarlet aril cups"
+note = "Slow-growing churchyard yew holding crimson arils into frost."
+bg_hex = "#21262f"
+colors = [
+  { slot = "c0", hex = "#2a4d49" },
+  { slot = "c1", hex = "#778769" },
+  { slot = "c2", hex = "#4a6856" },
+  { slot = "c3", hex = "#f25846" },
+  { slot = "c4", hex = "#724629" },
+  { slot = "c5", hex = "#9c6a48" },
+  { slot = "c6", hex = "#f58669" },
+  { slot = "c7", hex = "#a33a13" },
+]
+
+[[plate]]
+id = "amanita-muscaria"
+number = 2
+latin = "Amanita muscaria"
+common = "Fly Agaric"
+family = "Amanitaceae"
+category = "fungi"
+months = [10, 11, 12]
+day_slot = "12-02"
+tags = ["fungi", "woodland", "mycorrhizal"]
+id_key = "Scarlet cap with white veil warts; basal volva"
+note = "Mycorrhizal with birch and pine roots through late frosts."
+bg_hex = "#1f2630"
+colors = [
+  { slot = "c0", hex = "#dbc6a1" },
+  { slot = "c1", hex = "#4a7c43" },
+  { slot = "c2", hex = "#c53322" },
+  { slot = "c3", hex = "#e69522" },
+  { slot = "c4", hex = "#f0ddb6" },
+  { slot = "c5", hex = "#4b2910" },
+  { slot = "c6", hex = "#7a571c" },
+  { slot = "c7", hex = "#6d3f20" },
+  { slot = "c8", hex = "#c97617" },
+  { slot = "c9", hex = "#a65508" },
+]
+
+[[plate]]
+id = "polystichum-acrostichoides"
+number = 3
+latin = "Polystichum acrostichoides"
+common = "Christmas Fern"
+family = "Dryopteridaceae"
+category = "fern"
+months = [11, 12, 1, 2]
+day_slot = "12-03"
+tags = ["fern", "evergreen", "woodland"]
+id_key = "Boot-shaped auriculate pinnae; scaly tan rachis"
+note = "Leathery fronds stay green across frozen hardwood slopes."
+bg_hex = "#1f2730"
+colors = [
+  { slot = "c0", hex = "#8da77f" },
+  { slot = "c1", hex = "#6a8839" },
+  { slot = "c2", hex = "#5e783c" },
+  { slot = "c3", hex = "#355330" },
+  { slot = "c4", hex = "#ba9358" },
+  { slot = "c5", hex = "#a89140" },
+  { slot = "c6", hex = "#995f32" },
+]
+
+[[plate]]
+id = "pinus-strobus"
+number = 4
+latin = "Pinus strobus"
+common = "Eastern White Pine"
+family = "Pinaceae"
+category = "conifer"
+months = [11, 12, 1]
+day_slot = "12-04"
+tags = ["conifer", "evergreen", "pine"]
+id_key = "Soft fascicles of 5 needles; curved pendant cones"
+note = "Feather-soft blue-green needles sighing in winter wind."
+bg_hex = "#242b35"
+colors = [
+  { slot = "c0", hex = "#88a9a3" },
+  { slot = "c1", hex = "#527679" },
+  { slot = "c2", hex = "#6a8981" },
+  { slot = "c3", hex = "#c88f53" },
+  { slot = "c4", hex = "#9e5734" },
+  { slot = "c5", hex = "#b99f81" },
+  { slot = "c6", hex = "#814028" },
+  { slot = "c7", hex = "#7b6a5b" },
+  { slot = "c8", hex = "#ebd5af" },
+]
+
+[[plate]]
+id = "ilex-aquifolium"
+number = 5
+latin = "Ilex aquifolium"
+common = "English Holly"
+family = "Aquifoliaceae"
+category = "berry"
+months = [11, 12, 1]
+day_slot = "12-05"
+tags = ["berry", "evergreen", "winter"]
+id_key = "Glossy spiny wavy leaves; axillary scarlet drupes"
+note = "Persistent winter berries feeding thrushes through snow."
+bg_hex = "#202632"
+colors = [
+  { slot = "c0", hex = "#62957a" },
+  { slot = "c1", hex = "#107c3f" },
+  { slot = "c2", hex = "#b2d4ac" },
+  { slot = "c3", hex = "#da4734" },
+  { slot = "c4", hex = "#a19761" },
+  { slot = "c5", hex = "#ac2f28" },
+  { slot = "c6", hex = "#488f64" },
+  { slot = "c7", hex = "#816b4f" },
+  { slot = "c8", hex = "#3f6d5f" },
+]
+
+[[plate]]
+id = "ginkgo-biloba"
+number = 6
+latin = "Ginkgo biloba"
+common = "Maidenhair Tree"
+family = "Ginkgoaceae"
+category = "leaf"
+months = [10, 11, 12]
+day_slot = "12-06"
+tags = ["trees", "autumn", "fossil"]
+id_key = "Fan-shaped bilobed blade; dichotomous venation"
+note = "Living fossil shedding whole golden carpets after frost."
+bg_hex = "#f4f1e8"
+colors = [
+  { slot = "c0", hex = "#f0bf13" },
+  { slot = "c1", hex = "#ba860b" },
+  { slot = "c2", hex = "#d09c0f" },
+  { slot = "c3", hex = "#656156" },
+  { slot = "c4", hex = "#413e36" },
+  { slot = "c5", hex = "#e09336" },
+  { slot = "c6", hex = "#848536" },
+]
+
+[[plate]]
+id = "opuntia-engelmannii"
+number = 7
+latin = "Opuntia engelmannii"
+common = "Engelmann Prickly Pear"
+family = "Cactaceae"
+category = "cactus"
+months = [7, 8, 12]
+day_slot = "12-07"
+tags = ["desert", "cactus", "arid"]
+id_key = "Broad green cladodes; pale spines & ruby tuna fruits"
+note = "Desert solstice break storing summer light in ruby tunas."
+bg_hex = "#1e2630"
+colors = [
+  { slot = "c0", hex = "#799075" },
+  { slot = "c1", hex = "#7e8555" },
+  { slot = "c2", hex = "#b3b9a4" },
+  { slot = "c3", hex = "#646945" },
+  { slot = "c4", hex = "#841c46" },
+  { slot = "c5", hex = "#bfa780" },
+  { slot = "c6", hex = "#bd6857" },
+]
+
+[[plate]]
+id = "trametes-versicolor"
+number = 8
+latin = "Trametes versicolor"
+common = "Turkey Tail"
+family = "Polyporaceae"
+category = "fungi"
+months = [10, 11, 12, 1]
+day_slot = "12-08"
+tags = ["fungi", "saprotroph", "winter"]
+id_key = "Concentric slate-rust velvet zones; fine white pores"
+note = "Wood-decaying brackets fanning along damp winter logs."
+bg_hex = "#222933"
+colors = [
+  { slot = "c0", hex = "#677480" },
+  { slot = "c1", hex = "#997c69" },
+  { slot = "c2", hex = "#534338" },
+  { slot = "c3", hex = "#b0754d" },
+  { slot = "c4", hex = "#5b3c29" },
+  { slot = "c5", hex = "#e8d0ae" },
+  { slot = "c6", hex = "#faf6e7" },
+  { slot = "c7", hex = "#766252" },
+  { slot = "c8", hex = "#9bb17c" },
+]
+
+[[plate]]
+id = "asplenium-trichomanes"
+number = 9
+latin = "Asplenium trichomanes"
+common = "Maidenhair Spleenwort"
+family = "Aspleniaceae"
+category = "fern"
+months = [1, 3, 12]
+day_slot = "12-09"
+tags = ["fern", "limestone", "crevice"]
+id_key = "Opposite ovate pinnae on wiry chestnut-copper stem"
+note = "Dainty tufted fern rooting tightly in damp mortar crevices."
+bg_hex = "#232a33"
+colors = [
+  { slot = "c0", hex = "#60935c" },
+  { slot = "c1", hex = "#42824e" },
+  { slot = "c2", hex = "#7a513a" },
+  { slot = "c3", hex = "#a2c69b" },
+  { slot = "c4", hex = "#7cac75" },
+  { slot = "c5", hex = "#bf915d" },
+  { slot = "c6", hex = "#dfb57d" },
+  { slot = "c7", hex = "#f6deb3" },
+]
+
+[[plate]]
+id = "tsuga-canadensis"
+number = 10
+latin = "Tsuga canadensis"
+common = "Eastern Hemlock"
+family = "Pinaceae"
+category = "conifer"
+months = [11, 12, 1]
+day_slot = "12-10"
+tags = ["conifer", "gorge", "evergreen"]
+id_key = "Short flat lacy needles; tiny pendant tip cones"
+note = "Drooping shade-tolerant hemlock sprays beside cold streams."
+bg_hex = "#1e262e"
+colors = [
+  { slot = "c0", hex = "#465f4f" },
+  { slot = "c1", hex = "#8a6349" },
+  { slot = "c2", hex = "#293b32" },
+  { slot = "c3", hex = "#99aa9d" },
+  { slot = "c4", hex = "#69806e" },
+]
+
+[[plate]]
+id = "viscum-album"
+number = 11
+latin = "Viscum album"
+common = "European Mistletoe"
+family = "Santalaceae"
+category = "berry"
+months = [11, 12, 1]
+day_slot = "12-11"
+tags = ["berry", "solstice", "hemiparasite"]
+id_key = "Forked olive twigs; paired blades & pearl berries"
+note = "Hemiparasitic winter spheres perched high in dormant oaks."
+bg_hex = "#212933"
+colors = [
+  { slot = "c0", hex = "#a3a42f" },
+  { slot = "c1", hex = "#738240" },
+  { slot = "c2", hex = "#c5c13c" },
+  { slot = "c3", hex = "#919f41" },
+  { slot = "c4", hex = "#f0e6c7" },
+  { slot = "c5", hex = "#c2cfb0" },
+  { slot = "c6", hex = "#889c6a" },
+]
+
+[[plate]]
+id = "picea-abies"
+number = 12
+latin = "Picea abies"
+common = "Norway Spruce"
+family = "Pinaceae"
+category = "conifer"
+months = [11, 12, 1, 2]
+day_slot = "12-12"
+tags = ["conifer", "spruce", "alpine"]
+id_key = "Four-sided needles on pegs; long pendulous cones"
+note = "Sweeping alpine branches hung with russet diamond cones."
+bg_hex = "#1f2730"
+colors = [
+  { slot = "c0", hex = "#26523b" },
+  { slot = "c1", hex = "#538a5d" },
+  { slot = "c2", hex = "#396d4a" },
+  { slot = "c3", hex = "#af6735" },
+  { slot = "c4", hex = "#c06c31" },
+  { slot = "c5", hex = "#934728" },
+  { slot = "c6", hex = "#692914" },
+  { slot = "c7", hex = "#dab07d" },
+]
+
+[[plate]]
+id = "adiantum-pedatum"
+number = 13
+latin = "Adiantum pedatum"
+common = "Northern Maidenhair"
+family = "Pteridaceae"
+category = "fern"
+months = [4, 5, 12]
+day_slot = "12-13"
+tags = ["fern", "woodland", "maidenhair"]
+id_key = "Horseshoe-forked glossy mahogany stipe; lobed pinnae"
+note = "Delicate watershed fronds shedding rain droplets intact."
+bg_hex = "#1f252c"
+colors = [
+  { slot = "c0", hex = "#c1d836" },
+  { slot = "c1", hex = "#94b592" },
+  { slot = "c2", hex = "#86ab73" },
+  { slot = "c3", hex = "#cad7b6" },
+  { slot = "c4", hex = "#8db657" },
+  { slot = "c5", hex = "#a8c941" },
+  { slot = "c6", hex = "#20210d" },
+  { slot = "c7", hex = "#c5d66b" },
+  { slot = "c8", hex = "#93725c" },
+  { slot = "c9", hex = "#633730" },
+]
+
+[[plate]]
+id = "juniperus-communis"
+number = 14
+latin = "Juniperus communis"
+common = "Common Juniper"
+family = "Cupressaceae"
+category = "conifer"
+months = [11, 12, 1]
+day_slot = "12-14"
+tags = ["conifer", "alpine", "heath"]
+id_key = "Whorls of sharp awl needles; dusty powder-blue cones"
+note = "Aromatic circumboreal shrub ripening berries over two years."
+bg_hex = "#1f262f"
+colors = [
+  { slot = "c0", hex = "#7a9493" },
+  { slot = "c1", hex = "#8ea89b" },
+  { slot = "c2", hex = "#b5cbbb" },
+  { slot = "c3", hex = "#ac8566" },
+  { slot = "c4", hex = "#7f9aae" },
+  { slot = "c5", hex = "#8d6753" },
+  { slot = "c6", hex = "#485563" },
+  { slot = "c7", hex = "#827551" },
+  { slot = "c8", hex = "#9d8f76" },
+]
+
+[[plate]]
+id = "flammulina-velutipes"
+number = 15
+latin = "Flammulina velutipes"
+common = "Velvet Shank"
+family = "Physalacriaceae"
+category = "fungi"
+months = [11, 12, 1, 2]
+day_slot = "12-15"
+tags = ["fungi", "winter", "woodland"]
+id_key = "Golden sticky cap; velvety dark base & white gills"
+note = "Freeze-tolerant winter mushroom thawing between thaws."
+bg_hex = "#20242d"
+colors = [
+  { slot = "c0", hex = "#d68d40" },
+  { slot = "c1", hex = "#874122" },
+  { slot = "c2", hex = "#ad6734" },
+  { slot = "c3", hex = "#f1b45a" },
+  { slot = "c4", hex = "#fbdeac" },
+  { slot = "c5", hex = "#cb6f3b" },
+  { slot = "c6", hex = "#987c65" },
+  { slot = "c7", hex = "#d3a470" },
+  { slot = "c8", hex = "#d6ba97" },
+  { slot = "c9", hex = "#bf7a3a" },
+]
+
+[[plate]]
+id = "ferocactus-cylindraceus"
+number = 16
+latin = "Ferocactus cylindraceus"
+common = "California Barrel"
+family = "Cactaceae"
+category = "cactus"
+months = [6, 7, 12]
+day_slot = "12-16"
+tags = ["cactus", "desert", "solstice"]
+id_key = "Tall vertical ribs; hooked red-gold spine lattice"
+note = "Desert solstice rib geometry storing water under spines."
+bg_hex = "#222630"
+colors = [
+  { slot = "c0", hex = "#636851" },
+  { slot = "c1", hex = "#6a8684" },
+  { slot = "c2", hex = "#78836c" },
+  { slot = "c3", hex = "#b89559" },
+  { slot = "c4", hex = "#b67156" },
+  { slot = "c5", hex = "#b1c0a6" },
+  { slot = "c6", hex = "#e9c34b" },
+  { slot = "c7", hex = "#f4dfb5" },
+  { slot = "c8", hex = "#f6e67e" },
+  { slot = "c9", hex = "#ba8934" },
+]
+
+[[plate]]
+id = "abies-balsamea"
+number = 17
+latin = "Abies balsamea"
+common = "Balsam Fir"
+family = "Pinaceae"
+category = "conifer"
+months = [11, 12, 1]
+day_slot = "12-17"
+tags = ["conifer", "boreal", "resin"]
+id_key = "Blunt silvery-lined needles; erect plum cones"
+note = "Pitch-scented northern fir standing erect-coned in snow."
+bg_hex = "#1f252b"
+colors = [
+  { slot = "c0", hex = "#48786e" },
+  { slot = "c1", hex = "#395f5b" },
+  { slot = "c2", hex = "#8cada9" },
+  { slot = "c3", hex = "#b48d6e" },
+  { slot = "c4", hex = "#755e6b" },
+  { slot = "c5", hex = "#56404f" },
+  { slot = "c6", hex = "#857a8a" },
+  { slot = "c7", hex = "#906954" },
+]
+
+[[plate]]
+id = "dryopteris-marginalis"
+number = 18
+latin = "Dryopteris marginalis"
+common = "Marginal Wood Fern"
+family = "Dryopteridaceae"
+category = "fern"
+months = [11, 12, 1, 3]
+day_slot = "12-18"
+tags = ["fern", "evergreen", "talus"]
+id_key = "Leathery blue-green pinnae; marginal sori rows"
+note = "Overwintering fronds anchored in mossy granite talus."
+bg_hex = "#232831"
+colors = [
+  { slot = "c0", hex = "#acc9ad" },
+  { slot = "c1", hex = "#6a938e" },
+  { slot = "c2", hex = "#6b9886" },
+  { slot = "c3", hex = "#557666" },
+  { slot = "c4", hex = "#3a4f42" },
+  { slot = "c5", hex = "#88794d" },
+  { slot = "c6", hex = "#cba25a" },
+  { slot = "c7", hex = "#a07334" },
+]
+
+[[plate]]
+id = "gaultheria-procumbens"
+number = 19
+latin = "Gaultheria procumbens"
+common = "Eastern Teaberry"
+family = "Ericaceae"
+category = "berry"
+months = [11, 12, 1]
+day_slot = "12-19"
+tags = ["berry", "wintergreen", "understory"]
+id_key = "Bronzed oval aromatic leaves; scarlet calyx fruits"
+note = "Wintergreen oil warming acid pine-barren forest floors."
+bg_hex = "#21242f"
+colors = [
+  { slot = "c0", hex = "#747b4c" },
+  { slot = "c1", hex = "#185e3f" },
+  { slot = "c2", hex = "#466542" },
+  { slot = "c3", hex = "#8f563a" },
+  { slot = "c4", hex = "#b22134" },
+  { slot = "c5", hex = "#bb795b" },
+  { slot = "c6", hex = "#acab8e" },
+  { slot = "c7", hex = "#881c2d" },
+  { slot = "c8", hex = "#643e2c" },
+]
+
+[[plate]]
+id = "cedrus-libani"
+number = 20
+latin = "Cedrus libani"
+common = "Cedar of Lebanon"
+family = "Pinaceae"
+category = "conifer"
+months = [11, 12, 1]
+day_slot = "12-20"
+tags = ["conifer", "montane", "cedar"]
+id_key = "Rosette needle cushions; barrel-shaped upright cones"
+note = "Flat tabular tiers holding stony cones through gales."
+bg_hex = "#1f272f"
+colors = [
+  { slot = "c0", hex = "#8faaa7" },
+  { slot = "c1", hex = "#b29c74" },
+  { slot = "c2", hex = "#7e7568" },
+  { slot = "c3", hex = "#668181" },
+  { slot = "c4", hex = "#976242" },
+  { slot = "c5", hex = "#ead3b1" },
+  { slot = "c6", hex = "#9d978c" },
+]
+
+[[plate]]
+id = "sequoia-sempervirens"
+number = 21
+latin = "Sequoia sempervirens"
+common = "Coast Redwood"
+family = "Cupressaceae"
+category = "conifer"
+months = [11, 12, 1]
+day_slot = "12-21"
+tags = ["conifer", "fogbelt", "redwood"]
+id_key = "Two-ranked emerald needles; fibrous red twigs"
+note = "Winter solstice fog-catcher of coastal canyon groves."
+bg_hex = "#202730"
+colors = [
+  { slot = "c0", hex = "#224c3b" },
+  { slot = "c1", hex = "#527857" },
+  { slot = "c2", hex = "#8ead8d" },
+  { slot = "c3", hex = "#a96e4c" },
+  { slot = "c4", hex = "#8d4c2c" },
+  { slot = "c5", hex = "#c17e38" },
+  { slot = "c6", hex = "#562e1a" },
+  { slot = "c7", hex = "#e8ba8c" },
+]
+
+[[plate]]
+id = "sarcoscypha-coccinea"
+number = 22
+latin = "Sarcoscypha coccinea"
+common = "Scarlet Elf Cup"
+family = "Sarcoscyphaceae"
+category = "fungi"
+months = [12, 1, 2]
+day_slot = "12-22"
+tags = ["fungi", "winter", "saprotroph"]
+id_key = "Deep vermilion bowl; velvety blush-cream cup exterior"
+note = "Winter cup fungus glowing against dark mossy hazel twigs."
+bg_hex = "#1f2630"
+colors = [
+  { slot = "c0", hex = "#c8bca9" },
+  { slot = "c1", hex = "#f3c1a7" },
+  { slot = "c2", hex = "#a07f5c" },
+  { slot = "c3", hex = "#f7ebd0" },
+  { slot = "c4", hex = "#f63c1d" },
+  { slot = "c5", hex = "#22502c" },
+  { slot = "c6", hex = "#a01525" },
+  { slot = "c7", hex = "#7f853b" },
+  { slot = "c8", hex = "#c80913" },
+  { slot = "c9", hex = "#e9573d" },
+  { slot = "c10", hex = "#850b24" },
+  { slot = "c11", hex = "#50814c" },
+]
+
+[[plate]]
+id = "polypodium-vulgare"
+number = 23
+latin = "Polypodium vulgare"
+common = "Common Polypody"
+family = "Polypodiaceae"
+category = "fern"
+months = [11, 12, 1, 3]
+day_slot = "12-23"
+tags = ["fern", "epiphyte", "rock"]
+id_key = "Scaly creeping rhizome; paired golden-amber sori rows"
+note = "Rock-clinging winter fern carpeting shaded stone ledges."
+bg_hex = "#242a35"
+colors = [
+  { slot = "c0", hex = "#8ab450" },
+  { slot = "c1", hex = "#b6cf92" },
+  { slot = "c2", hex = "#b9b09d" },
+  { slot = "c3", hex = "#e9e0ca" },
+  { slot = "c4", hex = "#8dbb69" },
+  { slot = "c5", hex = "#718536" },
+  { slot = "c6", hex = "#c79554" },
+  { slot = "c7", hex = "#e0c9a6" },
+  { slot = "c8", hex = "#b67d45" },
+  { slot = "c9", hex = "#9c5c2b" },
+]
+
+[[plate]]
+id = "ruscus-aculeatus"
+number = 24
+latin = "Ruscus aculeatus"
+common = "Butcher's Broom"
+family = "Asparagaceae"
+category = "berry"
+months = [11, 12, 1]
+day_slot = "12-24"
+tags = ["berry", "cladode", "evergreen"]
+id_key = "Spine-tipped ovate cladodes; central sessile berry"
+note = "Scarlet berries borne directly on flattened woody cladodes."
+bg_hex = "#1f2531"
+colors = [
+  { slot = "c0", hex = "#3a663f" },
+  { slot = "c1", hex = "#668156" },
+  { slot = "c2", hex = "#475530" },
+  { slot = "c3", hex = "#a4b38e" },
+  { slot = "c4", hex = "#ac2836" },
+  { slot = "c5", hex = "#78172c" },
+]
+
+[[plate]]
+id = "pinus-sylvestris"
+number = 25
+latin = "Pinus sylvestris"
+common = "Scots Pine"
+family = "Pinaceae"
+category = "conifer"
+months = [11, 12, 1]
+day_slot = "12-25"
+tags = ["conifer", "pine", "boreal"]
+id_key = "Flaky orange upper bark; twisted paired blue needles"
+note = "Boreal Scots pine burning terracotta in low winter sun."
+bg_hex = "#1f2730"
+colors = [
+  { slot = "c0", hex = "#88aea7" },
+  { slot = "c1", hex = "#618986" },
+  { slot = "c2", hex = "#d2824c" },
+  { slot = "c3", hex = "#995332" },
+  { slot = "c4", hex = "#9a8f7c" },
+  { slot = "c5", hex = "#7f6f5e" },
+  { slot = "c6", hex = "#554434" },
+  { slot = "c7", hex = "#decbab" },
+  { slot = "c8", hex = "#c7663a" },
+]
+
+[[plate]]
+id = "agave-parryi"
+number = 26
+latin = "Agave parryi"
+common = "Parry's Agave"
+family = "Asparagaceae"
+category = "cactus"
+months = [7, 8, 12]
+day_slot = "12-26"
+tags = ["cactus", "rosette", "montane"]
+id_key = "Glaucous slate rosette; toothed margins & dark spine"
+note = "High-desert freeze-hardy artichoke rosette capped in iron."
+bg_hex = "#222630"
+colors = [
+  { slot = "c0", hex = "#87a0a7" },
+  { slot = "c1", hex = "#9ab0a1" },
+  { slot = "c2", hex = "#bbd1c2" },
+  { slot = "c3", hex = "#6b847f" },
+  { slot = "c4", hex = "#3d6161" },
+  { slot = "c5", hex = "#ddc396" },
+  { slot = "c6", hex = "#6f4129" },
+]
+
+[[plate]]
+id = "helleborus-niger"
+number = 27
+latin = "Helleborus niger"
+common = "Christmas Rose"
+family = "Ranunculaceae"
+category = "leaf"
+months = [12, 1, 2]
+day_slot = "12-27"
+tags = ["bloom", "winter", "evergreen"]
+id_key = "Palmate dark foliage; five-sepaled blush-ivory cup"
+note = "Midwinter alpine bloom opening cleanly beside frost rime."
+bg_hex = "#222730"
+colors = [
+  { slot = "c0", hex = "#f5e7cb" },
+  { slot = "c1", hex = "#255345" },
+  { slot = "c2", hex = "#4d735a" },
+  { slot = "c3", hex = "#acbc9e" },
+  { slot = "c4", hex = "#c7a0a1" },
+  { slot = "c5", hex = "#789579" },
+  { slot = "c6", hex = "#bb9939" },
+]
+
+[[plate]]
+id = "asplenium-scolopendrium"
+number = 28
+latin = "Asplenium scolopendrium"
+common = "Hart's-Tongue Fern"
+family = "Aspleniaceae"
+category = "fern"
+months = [11, 12, 1, 3]
+day_slot = "12-28"
+tags = ["fern", "limestone", "evergreen"]
+id_key = "Undivided wavy tongue blade; herringbone linear sori"
+note = "Unusual ribbon-bladed fern thriving on damp limestone."
+bg_hex = "#212832"
+colors = [
+  { slot = "c0", hex = "#c0d723" },
+  { slot = "c1", hex = "#169459" },
+  { slot = "c2", hex = "#2fbe4a" },
+  { slot = "c3", hex = "#6abf32" },
+  { slot = "c4", hex = "#e2f39e" },
+  { slot = "c5", hex = "#a67916" },
+  { slot = "c6", hex = "#975723" },
+]
+
+[[plate]]
+id = "auricularia-auricula"
+number = 29
+latin = "Auricularia auricula-judae"
+common = "Wood Ear"
+family = "Auriculariaceae"
+category = "fungi"
+months = [10, 11, 12, 1]
+day_slot = "12-29"
+tags = ["fungi", "winter", "elder"]
+id_key = "Translucent folded ear lobes on lichen-flecked elder"
+note = "Gelatinous amber ears rehydrating during winter rains."
+bg_hex = "#202731"
+colors = [
+  { slot = "c0", hex = "#b86e58" },
+  { slot = "c1", hex = "#907f71" },
+  { slot = "c2", hex = "#5e5047" },
+  { slot = "c3", hex = "#8e482a" },
+  { slot = "c4", hex = "#ae5f28" },
+  { slot = "c5", hex = "#e4ba99" },
+  { slot = "c6", hex = "#cf8d5e" },
+  { slot = "c7", hex = "#c1cbb4" },
+  { slot = "c8", hex = "#a3a590" },
+]
+
+[[plate]]
+id = "larix-decidua"
+number = 30
+latin = "Larix decidua"
+common = "European Larch"
+family = "Pinaceae"
+category = "conifer"
+months = [11, 12]
+day_slot = "12-30"
+tags = ["conifer", "deciduous", "alpine"]
+id_key = "Straw-buff drooping twigs; persistent spur cones"
+note = "Deciduous alpine conifer lingering saffron before bare sleep."
+bg_hex = "#22262f"
+colors = [
+  { slot = "c0", hex = "#e2bb80" },
+  { slot = "c1", hex = "#955734" },
+  { slot = "c2", hex = "#a9855e" },
+  { slot = "c3", hex = "#733b1d" },
+  { slot = "c4", hex = "#bd8039" },
+  { slot = "c5", hex = "#b27c47" },
+  { slot = "c6", hex = "#3f2916" },
+]
+
+[[plate]]
+id = "hamamelis-mollis"
+number = 31
+latin = "Hamamelis mollis"
+common = "Chinese Witch Hazel"
+family = "Hamamelidaceae"
+category = "leaf"
+months = [12, 1, 2]
+day_slot = "12-31"
+tags = ["bloom", "winter", "fragrant"]
+id_key = "Bare zigzag twigs; spidery golden crimped ribbon petals"
+note = "Fragrant midwinter ribbon blooms unfurling cleanly in cold air."
+bg_hex = "#232931"
+colors = [
+  { slot = "c0", hex = "#c98f2f" },
+  { slot = "c1", hex = "#d7a73f" },
+  { slot = "c2", hex = "#e7c982" },
+  { slot = "c3", hex = "#78423c" },
+  { slot = "c4", hex = "#856a56" },
+  { slot = "c5", hex = "#a48c79" },
+  { slot = "c6", hex = "#a97751" },
+  { slot = "c7", hex = "#372512" },
+  { slot = "c8", hex = "#875b3d" },
+  { slot = "c9", hex = "#5a231f" },
+]
+
+[[plate]]
+id = "passiflora-incarnata"
+number = 32
+latin = "Passiflora incarnata"
+common = "Purple Passionflower"
+family = "Passifloraceae"
+category = "leaf"
+months = [6, 7, 8]
+tags = ["summer", "vine", "pollinator"]
+id_key = "Ruffled violet filament corona; three-lobed leaf vine"
+note = "Complex radial summer corona blooming across warm fence lines."
+bg_hex = "#f3f0e4"
+colors = [
+  { slot = "c0", hex = "#2a7140" },
+  { slot = "c1", hex = "#134727" },
+  { slot = "c2", hex = "#734c97" },
+  { slot = "c3", hex = "#cbb6de" },
+  { slot = "c4", hex = "#efe2f5" },
+  { slot = "c5", hex = "#b59bc9" },
+  { slot = "c6", hex = "#bfc246" },
+]
+
+[[plate]]
+id = "papaver-rhoeas"
+number = 33
+latin = "Papaver rhoeas"
+common = "Corn Poppy"
+family = "Papaveraceae"
+category = "leaf"
+months = [5, 6]
+tags = ["summer", "meadow", "wildflower"]
+id_key = "Crinkled scarlet four-petal cup; dark central stamen ring"
+note = "Paper-thin meadow scarlet bobbing above spring grain edges."
+bg_hex = "#f3f0e7"
+colors = [
+  { slot = "c0", hex = "#d62f21" },
+  { slot = "c1", hex = "#961510" },
+  { slot = "c2", hex = "#72906c" },
+  { slot = "c3", hex = "#51714c" },
+  { slot = "c4", hex = "#b8231e" },
+  { slot = "c5", hex = "#372722" },
+  { slot = "c6", hex = "#648e7d" },
+]
