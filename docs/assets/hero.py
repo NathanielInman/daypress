@@ -1,6 +1,6 @@
 """Build `docs/assets/hero.svg`: animated Waybar + daypress-board + botanical wallpaper preview.
 
-Everything above `# ---- end of the panel ----` is self-contained so
+Everything above the panel marker is self-contained so
 `NathanielInman/dotfiles/docs/bar/apps.py` can import and render `daypress`
 directly via `draw_drawer(tab)`.
 """
