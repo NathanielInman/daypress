@@ -1,0 +1,34 @@
+# What dot-files needs to know about Daypress. Its README is built from this
+# file (docs/bar/build.py in NathanielInman/dotfiles reads it beside the
+# hero), so a change here reaches that README on its next build.
+
+name = "Daypress"
+repo = "https://github.com/NathanielInman/daypress"
+language = "Rust"
+# Its module in packages/waybar/.config/waybar/config.jsonc.
+module = "custom/daypress"
+# "Daypress for <purpose>" in the README's list of the suite.
+purpose = "the daily botanical wallpaper"
+# The "In the bar" cell of the suite table.
+lamp = "The leaf: dim while active, amber while pinned or low stock, red on error"
+# Scripts and programs it replaced. dot-files' build fails if a doc still
+# mentions one outside a sentence that says it was replaced.
+retired = [
+  "wallpaper.sh",
+]
+platforms = ["linux"]
+planned = ["windows", "macos"]
+# Configured inside waybar/hyprland/switchyard packages directly.
+stow = ""
+# Install from a clean Arch machine, run in order.
+install = [
+  "sudo pacman -S --needed gtk4 gtk4-layer-shell potrace awww",
+  "git clone https://github.com/NathanielInman/daypress.git ~/Sites/daypress",
+  "cd ~/Sites/daypress && cargo build --release --locked",
+  "install -Dm755 target/release/daypress target/release/daypress-board -t ~/.local/bin/",
+  "install -Dm644 plates/* -t ~/.local/share/daypress/plates/",
+]
+# Run after installing to check the setup.
+check = [
+  "daypress doctor",
+]
