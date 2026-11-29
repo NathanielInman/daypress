@@ -35,3 +35,22 @@ cp -a plates/. ~/.local/share/daypress/plates/
 - Commits are conventional, atomic, with no `Co-Authored-By` trailer and never reference AI assistance.
 - Never use em dashes or en dashes anywhere in prose, docs, or comments.
 - Update `docs/assets/hero.py` + run `python3 docs/assets/hero.py` whenever the drawer UI changes so `docs/assets/hero.svg` and `dot-files` README checks stay in sync.
+
+## Platforms
+
+The suite targets Linux, Windows and macOS. `platforms` in
+`docs/assets/suite.toml` lists where this app builds today, and `planned`
+what a port still owes; the pre-push hook and dot-files' nightly platform
+sweep hold it to `platforms`.
+
+- Turn the hook on once per clone: `git config core.hooksPath .githooks`.
+  Before a push it runs clippy for every platform listed (needs
+  `rustup target add x86_64-pc-windows-gnu aarch64-apple-darwin` and, for
+  crates with C code, `mingw-w64-gcc`). A failure there is a broken build on
+  that platform: fix it, don't push past it with `--no-verify`.
+- Code for one platform goes behind `#[cfg(...)]`, helpers included: a
+  function only Linux calls is dead code on Windows, and `-D warnings` fails
+  the build there.
+- A test that needs something one platform has (a Linux-only binary, Unix
+  socket behavior, a POSIX shell, a path layout) is gated with `#[cfg(...)]`
+  or skips elsewhere.
