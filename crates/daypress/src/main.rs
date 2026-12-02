@@ -1,10 +1,14 @@
 //! `daypress`: daily botanical wallpaper runner, tracer, renderer, and Waybar module.
 
+mod args;
+
 use anyhow::{Context, Result, anyhow, bail};
+use args::Args;
 use chrono::{Datelike, Local, NaiveDate};
-use daypress_core::almanac::{Almanac, Category, month_theme};
+use daypress_core::almanac::{Almanac, Category, is_mm_dd, month_theme};
 use daypress_core::config::Config;
-use daypress_core::lamp::Lamp;
+use daypress_core::fsutil::{FileLock, write_atomic};
+use daypress_core::lamp::{Lamp, Loaded};
 use daypress_core::oklch::ThemePreset;
 use daypress_core::paths;
 use daypress_core::render::{self, options_from_config};
@@ -13,9 +17,13 @@ use daypress_core::trace::{TraceOptions, trace_file};
 use serde_json::json;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
-use std::process::Command;
-use std::time::{Duration, SystemTime};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant, SystemTime};
+
+/// How long the apply command may take before it is stopped.
+const APPLY_TIMEOUT: Duration = Duration::from_secs(60);
 
 const USAGE: &str = "\
 daypress: daily botanical vector wallpapers for Wayland
@@ -25,6 +33,7 @@ Usage:
   daypress toggle [--center]      Open or close the daypress-board drawer
   daypress show [--center]        Open the daypress-board drawer
   daypress apply [opts]           Render and apply today's wallpaper via awww
+                                  (--plate keeps it for the day; --dry-run only renders)
      [--date YYYY-MM-DD] [--plate <id>] [--theme <name>] [--no-card] [--dry-run]
   daypress next                   Swap today to the next in-season plate and apply
   daypress pin [<id>|off]         Pin today (or <id>), or release an active pin
@@ -32,12 +41,14 @@ Usage:
                                   Flag a defective plate and swap away immediately
   daypress unban <id>             Clear a flag on a plate
   daypress pick <id> [--day MM-DD]
-                                  Assign a plate to today (or MM-DD) and apply
+                                  Assign a plate to today (or MM-DD) every year
+  daypress unpick [MM-DD]         Clear today's (or that day's) pick and swap
   daypress bias <cat> <0|1|2>     Set representation weight (conifer|fern|fungi|cactus|berry|leaf)
-  daypress theme <name>           Set default theme (nord, nord0, gruvbox, catppuccin, warm-paper, raw)
+  daypress theme <name>           Set theme (nord, nord0, gruvbox, catppuccin, warm-paper, raw, #rrggbb, default)
   daypress card <on|off>          Toggle the left-side Species Info Card on desktop renders
   daypress render <id> --out <png> [--theme <name>] [--width W] [--height H] [--no-card] [--no-matte]
-  daypress trace <raster> --out <svg> [--max-k 12] [--k N] [--no-demat] [--json]
+  daypress trace <raster> --out <svg> [--max-k 12] [--k N] [--no-demat] [--turdsize N]
+                                  [--json|--toml]   (--toml prints the almanac.toml colors)
   daypress status                 Print active wallpaper and pool summary
   daypress list [--cat <cat>]     List cataloged plates
   daypress calendar [--month N]   Show themed calendar slots (1..12)
@@ -47,9 +58,29 @@ Usage:
   daypress --version
 ";
 
+/// `println!` that ends quietly when the reader is gone (`daypress list | head`).
+macro_rules! out {
+    ($($arg:tt)*) => {
+        put(&format!($($arg)*))
+    };
+}
+
+fn put(line: &str) {
+    if let Err(e) = writeln!(std::io::stdout(), "{line}") {
+        if e.kind() == std::io::ErrorKind::BrokenPipe {
+            std::process::exit(0);
+        }
+        eprintln!("error: writing output: {e}");
+        std::process::exit(1);
+    }
+}
+
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let code = match run(&args) {
+    let args: Result<Vec<String>> = std::env::args_os()
+        .skip(1)
+        .map(|a| a.into_string().map_err(|a| anyhow!("argument {a:?} is not valid UTF-8")))
+        .collect();
+    let code = match args.and_then(|a| run(&a)) {
         Ok(code) => code,
         Err(e) => {
             eprintln!("error: {e:#}");
@@ -67,6 +98,23 @@ fn load_ctx() -> Result<(Config, Almanac, State)> {
     Ok((cfg, almanac, state))
 }
 
+/// Everything a command that changes the desktop needs. Holding it keeps other
+/// such commands waiting, so each one starts from what the last one left.
+struct Desk {
+    cfg: Config,
+    almanac: Almanac,
+    state: State,
+    _turn: FileLock,
+}
+
+impl Desk {
+    fn take_turn() -> Result<Self> {
+        let turn = FileLock::acquire(&paths::apply_lock())?;
+        let (cfg, almanac, state) = load_ctx()?;
+        Ok(Self { cfg, almanac, state, _turn: turn })
+    }
+}
+
 fn active_theme(cfg: &Config, state: &State, override_name: Option<&str>) -> Result<ThemePreset> {
     let name = override_name.or(state.theme_override.as_deref()).unwrap_or(&cfg.theme);
     ThemePreset::parse(name, cfg.custom_bg.as_deref())
@@ -79,13 +127,30 @@ fn active_show_card(cfg: &Config, state: &State, no_card_flag: bool) -> bool {
     state.show_card_override.unwrap_or(cfg.show_card)
 }
 
-fn run_apply_command(apply_cmd: &str, png_path: &std::path::Path) -> Result<()> {
+fn run_apply_command(apply_cmd: &str, png_path: &Path, timeout: Duration) -> Result<()> {
     let quoted = format!("'{}'", png_path.to_string_lossy().replace('\'', "'\\''"));
     let cmd_str = apply_cmd.replace("{path}", &quoted);
-    let status = Command::new("sh")
+    let mut child = Command::new("sh")
         .args(["-c", &cmd_str])
-        .status()
+        .stdin(Stdio::null())
+        .process_group(0)
+        .spawn()
         .with_context(|| format!("running `{cmd_str}`"))?;
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if started.elapsed() > timeout {
+            if let Ok(pid) = libc::pid_t::try_from(child.id()) {
+                // SAFETY: the child leads its own group and has not been reaped.
+                unsafe { libc::kill(-pid, libc::SIGKILL) };
+            }
+            let _ = child.wait();
+            bail!("apply command took over {}s: `{cmd_str}`", timeout.as_secs());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
     if !status.success() {
         bail!("apply command exited with {status}: `{cmd_str}`");
     }
@@ -98,24 +163,66 @@ fn notify_board_refresh() {
     }
 }
 
+/// Change the saved state and tell the board.
+fn update<T>(change: impl FnOnce(&mut State) -> Result<T>) -> Result<T> {
+    let (_, out) = State::update(change)?;
+    notify_board_refresh();
+    Ok(out)
+}
+
 struct ApplyOpts<'a> {
     date: NaiveDate,
-    theme_ovr: Option<&'a str>,
-    no_card: bool,
+    theme: Option<&'a str>,
+    show_card: Option<bool>,
     dry_run: bool,
 }
 
-fn apply_plate_to_desktop(
-    cfg: &Config,
-    almanac: &Almanac,
-    state: &mut State,
+impl ApplyOpts<'_> {
+    fn on(date: NaiveDate) -> Self {
+        Self { date, theme: None, show_card: None, dry_run: false }
+    }
+}
+
+/// Render `plate_id`, put it on the desktop and save `change`. Nothing about
+/// the plate is saved unless it was applied; a failure is saved as `last_error`.
+fn apply_plate(
+    desk: &Desk,
     plate_id: &str,
     opts: &ApplyOpts<'_>,
+    change: impl FnOnce(&mut State),
 ) -> Result<()> {
+    let out = match put_on_desktop(desk, plate_id, opts) {
+        Ok(out) => out,
+        Err(e) if opts.dry_run => return Err(e),
+        Err(e) => {
+            let msg = format!("{e:#}");
+            let _ = update(|st| {
+                st.last_error = Some(msg);
+                Ok(())
+            });
+            return Err(e);
+        }
+    };
+    let plate = desk.almanac.get(plate_id).ok_or_else(|| anyhow!("unknown plate `{plate_id}`"))?;
+    if opts.dry_run {
+        out!("dry run: would apply {} ({}), see {}", plate.latin, plate.id, out.display());
+        return Ok(());
+    }
+    update(|st| {
+        change(st);
+        st.last_error = None;
+        Ok(())
+    })?;
+    out!("applied {} ({}) -> {}", plate.latin, plate.id, out.display());
+    Ok(())
+}
+
+fn put_on_desktop(desk: &Desk, plate_id: &str, opts: &ApplyOpts<'_>) -> Result<PathBuf> {
+    let Desk { cfg, almanac, state, .. } = desk;
     let plate = almanac.get(plate_id).ok_or_else(|| anyhow!("unknown plate `{plate_id}`"))?;
     let raw_svg = almanac.read_svg(&plate.id)?;
-    let theme = active_theme(cfg, state, opts.theme_ovr)?;
-    let show_card = active_show_card(cfg, state, opts.no_card);
+    let theme = active_theme(cfg, state, opts.theme)?;
+    let show_card = opts.show_card.unwrap_or_else(|| active_show_card(cfg, state, false));
     let date_label = format!(
         "{} {:02} - NO. {:03}",
         opts.date.format("%b").to_string().to_uppercase(),
@@ -124,97 +231,104 @@ fn apply_plate_to_desktop(
     );
     let r_opts =
         options_from_config(cfg, &theme, cfg.width, cfg.height, show_card, Some(&date_label));
-    let out_png = paths::last_render_png();
-    render::render_to_file(&raw_svg, plate, &r_opts, &out_png)?;
-
-    if !opts.dry_run
-        && let Err(e) = run_apply_command(&cfg.apply_cmd, &out_png)
-    {
-        let msg = format!("{e:#}");
-        state.last_error = Some(msg.clone());
-        let _ = state.save_atomic(&paths::state_file());
-        notify_board_refresh();
-        bail!("{msg}");
+    let out = if opts.dry_run { paths::dry_run_png() } else { paths::last_render_png() };
+    render::render_to_file(&raw_svg, plate, &r_opts, &out)?;
+    if !opts.dry_run {
+        let env = std::env::var("DAYPRESS_APPLY_CMD").ok().filter(|c| !c.trim().is_empty());
+        run_apply_command(env.as_deref().unwrap_or(&cfg.apply_cmd), &out, APPLY_TIMEOUT)?;
     }
-
-    state.record_applied(&plate.id, opts.date);
-    state.save_atomic(&paths::state_file())?;
-    notify_board_refresh();
-    println!("applied {} ({}) -> {}", plate.latin, plate.id, out_png.display());
-    Ok(())
+    Ok(out)
 }
 
-fn run(args: &[String]) -> Result<i32> {
-    let Some(cmd) = args.first() else {
-        print!("{USAGE}");
+/// Show the current plate again after a look changed, keeping the day it was
+/// shown for; without one, only save.
+fn redraw_current(
+    desk: &Desk,
+    theme: Option<&str>,
+    show_card: Option<bool>,
+    change: impl FnOnce(&mut State),
+) -> Result<()> {
+    let current = desk.state.current_plate.as_deref().filter(|id| desk.almanac.get(id).is_some());
+    let Some(id) = current else {
+        return update(|st| {
+            change(st);
+            Ok(())
+        });
+    };
+    let shown = desk.state.current_date.as_deref().and_then(|d| d.parse().ok());
+    let date = shown.unwrap_or_else(today);
+    apply_plate(desk, id, &ApplyOpts { date, theme, show_card, dry_run: false }, change)
+}
+
+fn today() -> NaiveDate {
+    Local::now().date_naive()
+}
+
+fn run(argv: &[String]) -> Result<i32> {
+    let Some(cmd) = argv.first() else {
+        put(USAGE.trim_end());
         return Ok(0);
     };
-    let rest = &args[1..];
+    let args = Args::new(cmd, &argv[1..]);
     match cmd.as_str() {
-        "bar" => cmd_bar(),
-        cmd @ ("toggle" | "show") => cmd_toggle(cmd == "toggle", rest),
-        "apply" => cmd_apply(rest),
-        "next" => cmd_next(),
-        "pin" => cmd_pin(rest),
-        "ban" => cmd_ban(rest),
-        "unban" => cmd_unban(rest),
-        "pick" => cmd_pick(rest),
-        "bias" => cmd_bias(rest),
-        "theme" => cmd_theme(rest),
-        "card" => cmd_card(rest),
-        "render" => cmd_render(rest),
-        "trace" => cmd_trace(rest),
-        "status" => cmd_status(),
-        "list" => cmd_list(rest),
-        "calendar" => cmd_calendar(rest),
-        "stock-check" => cmd_stock_check(rest),
-        "doctor" => cmd_doctor(),
+        "bar" => cmd_bar(args),
+        "toggle" | "show" => cmd_toggle(args),
+        "apply" => cmd_apply(args),
+        "next" => cmd_next(args),
+        "pin" => cmd_pin(args),
+        "ban" => cmd_ban(args),
+        "unban" => cmd_unban(args),
+        "pick" => cmd_pick(args),
+        "unpick" => cmd_unpick(args),
+        "bias" => cmd_bias(args),
+        "theme" => cmd_theme(args),
+        "card" => cmd_card(args),
+        "render" => cmd_render(args),
+        "trace" => cmd_trace(args),
+        "status" => cmd_status(args),
+        "list" => cmd_list(args),
+        "calendar" => cmd_calendar(args),
+        "stock-check" => cmd_stock_check(args),
+        "doctor" => cmd_doctor(args),
         "-V" | "--version" | "version" => {
-            println!("daypress {}", env!("CARGO_PKG_VERSION"));
+            out!("daypress {}", env!("CARGO_PKG_VERSION"));
             Ok(0)
         }
         "-h" | "--help" | "help" => {
-            print!("{USAGE}");
+            put(USAGE.trim_end());
             Ok(0)
         }
         other => bail!("unknown subcommand `{other}` (`daypress --help` lists them)"),
     }
 }
 
-fn file_mtime(path: &std::path::Path) -> Option<SystemTime> {
+fn file_mtime(path: &Path) -> Option<SystemTime> {
     std::fs::metadata(path).ok().and_then(|m| m.modified().ok())
 }
 
-fn cmd_bar() -> Result<i32> {
+fn cmd_bar(args: Args) -> Result<i32> {
+    args.finish()?;
     let mut out = std::io::stdout().lock();
     let mut last_line = String::new();
-    let mut last_state_mt: Option<SystemTime> = None;
-    let mut last_cfg_mt: Option<SystemTime> = None;
-    let mut last_day: Option<NaiveDate> = None;
+    let mut last_seen = None;
+    let mut plates_dir = PathBuf::new();
 
     loop {
-        let today = Local::now().date_naive();
-        let state_p = paths::state_file();
-        let cfg_p = paths::config_file();
-        let st_mt = file_mtime(&state_p);
-        let cf_mt = file_mtime(&cfg_p);
-
-        if st_mt != last_state_mt
-            || cf_mt != last_cfg_mt
-            || last_day != Some(today)
-            || last_line.is_empty()
-        {
-            last_state_mt = st_mt;
-            last_cfg_mt = cf_mt;
-            last_day = Some(today);
-
-            let cfg = Config::load(&cfg_p).unwrap_or_default();
-            let pdir = paths::resolve_plates_dir(&cfg);
-            let alm = Almanac::load(&pdir).ok();
-            let st = State::load(&state_p).unwrap_or_default();
-            let line =
-                Lamp::build(alm.as_ref(), &st, &cfg, today).with_pango_tooltip().to_json_line();
-
+        let today = today();
+        let seen = (
+            file_mtime(&paths::state_file()),
+            file_mtime(&paths::config_file()),
+            file_mtime(&plates_dir.join("almanac.toml")),
+            today,
+        );
+        if last_seen != Some(seen) {
+            let loaded = Loaded::read();
+            if plates_dir != loaded.plates_dir {
+                plates_dir.clone_from(&loaded.plates_dir);
+            } else {
+                last_seen = Some(seen);
+            }
+            let line = loaded.lamp(today).with_pango_tooltip().to_json_line();
             if line != last_line {
                 writeln!(out, "{line}")?;
                 out.flush()?;
@@ -225,12 +339,13 @@ fn cmd_bar() -> Result<i32> {
     }
 }
 
-fn cmd_toggle(is_toggle: bool, rest: &[String]) -> Result<i32> {
+fn cmd_toggle(mut args: Args) -> Result<i32> {
+    let center = args.flag("--center");
+    let cmd_name = args.command.clone();
+    args.finish()?;
     let cfg = Config::load(&paths::config_file()).unwrap_or_default();
     let hint = daypress_core::waybar::load_layout().unwrap_or_default().hint();
-    let center = rest.iter().any(|a| a == "--center");
     let anchor = bar_anchor::anchor(&cfg.bar.namespace, hint, center);
-    let cmd_name = if is_toggle { "toggle" } else { "show" };
     let msg = json!({ "cmd": cmd_name, "anchor": anchor });
 
     if let Ok(mut sock) = UnixStream::connect(paths::board_socket()) {
@@ -251,347 +366,315 @@ fn cmd_toggle(is_toggle: bool, rest: &[String]) -> Result<i32> {
     if let Some(a) = &anchor {
         command.arg("--anchor").arg(serde_json::to_string(a)?);
     }
+    // The board outlives this command, so it must not hold the caller's pipes
+    // or take the caller's signals.
+    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
     command.spawn().with_context(|| format!("spawning `{}`", exe.display()))?;
     Ok(0)
 }
 
-fn cmd_apply(rest: &[String]) -> Result<i32> {
-    let (cfg, almanac, mut state) = load_ctx()?;
-    let mut date = Local::now().date_naive();
-    let mut plate_ovr: Option<String> = None;
-    let mut theme_ovr: Option<String> = None;
-    let mut no_card = false;
-    let mut dry_run = false;
-
-    let mut i = 0;
-    while i < rest.len() {
-        match rest[i].as_str() {
-            "--date" => {
-                i += 1;
-                let s = rest.get(i).ok_or_else(|| anyhow!("missing value for --date"))?;
-                date = NaiveDate::parse_from_str(s, "%Y-%m-%d")?;
-            }
-            "--plate" => {
-                i += 1;
-                plate_ovr = Some(rest.get(i).ok_or_else(|| anyhow!("missing --plate id"))?.clone());
-            }
-            "--theme" => {
-                i += 1;
-                theme_ovr =
-                    Some(rest.get(i).ok_or_else(|| anyhow!("missing --theme name"))?.clone());
-            }
-            "--no-card" => no_card = true,
-            "--dry-run" => dry_run = true,
-            flag => bail!("unknown flag `{flag}` for `daypress apply`"),
-        }
-        i += 1;
-    }
-
-    let id = if let Some(id) = plate_ovr {
-        id
-    } else {
-        state
-            .resolve_plate(&almanac, date, cfg.cycle)
-            .ok_or_else(|| anyhow!("no usable unflagged botanical plates found"))?
-            .plate
-            .id
-            .clone()
+fn cmd_apply(mut args: Args) -> Result<i32> {
+    let date = match args.value("--date")? {
+        Some(s) => NaiveDate::parse_from_str(&s, "%Y-%m-%d")
+            .with_context(|| format!("--date `{s}` is not YYYY-MM-DD"))?,
+        None => today(),
     };
+    let plate_ovr = args.value("--plate")?;
+    let theme_ovr = args.value("--theme")?;
+    let show_card = args.flag("--no-card").then_some(false);
+    let dry_run = args.flag("--dry-run");
+    args.finish()?;
 
-    let opts = ApplyOpts { date, theme_ovr: theme_ovr.as_deref(), no_card, dry_run };
-    apply_plate_to_desktop(&cfg, &almanac, &mut state, &id, &opts)?;
-    Ok(0)
-}
-
-fn cmd_next() -> Result<i32> {
-    let (cfg, almanac, mut state) = load_ctx()?;
-    let today = Local::now().date_naive();
-    let id = state
-        .next_plate(&almanac, today)
-        .ok_or_else(|| anyhow!("no alternative unflagged plate to swap to"))?;
-    let opts = ApplyOpts { date: today, theme_ovr: None, no_card: false, dry_run: false };
-    apply_plate_to_desktop(&cfg, &almanac, &mut state, &id, &opts)?;
-    Ok(0)
-}
-
-fn cmd_pin(rest: &[String]) -> Result<i32> {
-    let (cfg, almanac, mut state) = load_ctx()?;
-    let today = Local::now().date_naive();
-    match rest.first().map(String::as_str) {
-        Some("off") | Some("--off") => {
-            state.pinned_plate = None;
-            state.save_atomic(&paths::state_file())?;
-            notify_board_refresh();
-            println!("pin released");
-        }
-        Some(id) => {
-            if almanac.get(id).is_none() {
-                bail!("unknown plate `{id}`");
-            }
-            state.pinned_plate = Some(id.to_string());
-            let opts = ApplyOpts { date: today, theme_ovr: None, no_card: false, dry_run: false };
-            apply_plate_to_desktop(&cfg, &almanac, &mut state, id, &opts)?;
-        }
-        None => {
-            let target = state
-                .current_plate
-                .clone()
-                .or_else(|| {
-                    state.resolve_plate(&almanac, today, cfg.cycle).map(|c| c.plate.id.clone())
-                })
-                .ok_or_else(|| anyhow!("no active plate to pin"))?;
-            if state.pinned_plate.as_deref() == Some(target.as_str()) {
-                state.pinned_plate = None;
-                state.save_atomic(&paths::state_file())?;
-                notify_board_refresh();
-                println!("unpinned {target}");
-            } else {
-                state.pinned_plate = Some(target.clone());
-                state.save_atomic(&paths::state_file())?;
-                notify_board_refresh();
-                println!("pinned {target}");
-            }
-        }
+    let desk = Desk::take_turn()?;
+    if let Some(name) = &theme_ovr {
+        ThemePreset::parse(name, desk.cfg.custom_bg.as_deref())?;
     }
-    Ok(0)
-}
-
-fn cmd_ban(rest: &[String]) -> Result<i32> {
-    let (cfg, almanac, mut state) = load_ctx()?;
-    let today = Local::now().date_naive();
-    let mut id: Option<String> = None;
-    let mut reason = "Flagged by user".to_string();
-    let mut i = 0;
-    while i < rest.len() {
-        match rest[i].as_str() {
-            "--reason" => {
-                i += 1;
-                reason = rest.get(i).ok_or_else(|| anyhow!("missing value for --reason"))?.clone();
-            }
-            arg if id.is_none() && !arg.starts_with("--") => id = Some(arg.to_string()),
-            other => bail!("unexpected argument `{other}` for `daypress ban`"),
+    let opts = ApplyOpts { date, theme: theme_ovr.as_deref(), show_card, dry_run };
+    if let Some(id) = plate_ovr {
+        if desk.almanac.get(&id).is_none() {
+            bail!("unknown plate `{id}`");
         }
-        i += 1;
-    }
-
-    let target = id
-        .or_else(|| state.current_plate.clone())
-        .ok_or_else(|| anyhow!("specify a plate id or apply one first"))?;
-    if almanac.get(&target).is_none() {
-        bail!("unknown plate `{target}`");
-    }
-
-    let was_current = state.current_plate.as_deref() == Some(target.as_str());
-    state.flagged.insert(target.clone(), reason.clone());
-    if state.pinned_plate.as_deref() == Some(target.as_str()) {
-        state.pinned_plate = None;
-    }
-
-    if was_current && let Some(next_id) = state.next_plate(&almanac, today) {
-        let opts = ApplyOpts { date: today, theme_ovr: None, no_card: false, dry_run: false };
-        apply_plate_to_desktop(&cfg, &almanac, &mut state, &next_id, &opts)?;
-        println!("flagged {target} ({reason}) and swapped to {next_id}");
+        desk.state.ensure_unflagged(&id)?;
+        apply_plate(&desk, &id, &opts, |st| {
+            st.record_swap(&id, date);
+            st.record_applied(&id, date);
+        })?;
         return Ok(0);
     }
-    state.save_atomic(&paths::state_file())?;
-    notify_board_refresh();
-    println!("flagged {target} ({reason})");
+
+    let Some(choice) = desk.state.resolve_plate(&desk.almanac, date, desk.cfg.cycle) else {
+        let msg = "no usable unflagged botanical plates found";
+        if !dry_run {
+            update(|st| {
+                st.last_error = Some(msg.into());
+                Ok(())
+            })?;
+        }
+        bail!("{msg}");
+    };
+    let id = choice.plate.id.clone();
+    apply_plate(&desk, &id, &opts, |st| st.record_applied(&id, date))?;
     Ok(0)
 }
 
-fn cmd_unban(rest: &[String]) -> Result<i32> {
-    let (_, _, mut state) = load_ctx()?;
-    let id = rest.first().ok_or_else(|| anyhow!("usage: daypress unban <id>"))?;
-    if state.flagged.remove(id).is_some() {
-        state.save_atomic(&paths::state_file())?;
-        notify_board_refresh();
-        println!("cleared flag on {id}");
-    } else {
-        println!("{id} was not flagged");
+/// Swap the desktop to the next plate for today, or `None` without another one.
+fn swap_to_next(desk: &Desk) -> Result<Option<String>> {
+    let date = today();
+    let Some(id) = desk.state.next_plate(&desk.almanac, date) else { return Ok(None) };
+    let swapped = apply_plate(desk, &id, &ApplyOpts::on(date), |st| {
+        st.record_swap(&id, date);
+        st.record_applied(&id, date);
+    });
+    swapped.map(|()| Some(id))
+}
+
+fn cmd_next(args: Args) -> Result<i32> {
+    args.finish()?;
+    let desk = Desk::take_turn()?;
+    swap_to_next(&desk)?.ok_or_else(|| anyhow!("no alternative unflagged plate to swap to"))?;
+    Ok(0)
+}
+
+fn cmd_pin(mut args: Args) -> Result<i32> {
+    let off = args.flag("--off");
+    let id = args.positional();
+    args.finish()?;
+    if off || id.as_deref() == Some("off") {
+        update(|st| {
+            st.pinned_plate = None;
+            Ok(())
+        })?;
+        out!("pin released");
+        return Ok(0);
+    }
+    let desk = Desk::take_turn()?;
+    if let Some(id) = id {
+        if desk.almanac.get(&id).is_none() {
+            bail!("unknown plate `{id}`");
+        }
+        desk.state.ensure_unflagged(&id)?;
+        let date = today();
+        apply_plate(&desk, &id, &ApplyOpts::on(date), |st| {
+            st.pinned_plate = Some(id.clone());
+            st.record_applied(&id, date);
+        })?;
+        return Ok(0);
+    }
+    let fallback = desk
+        .state
+        .resolve_plate(&desk.almanac, today(), desk.cfg.cycle)
+        .map(|c| c.plate.id.clone());
+    let message = update(|st| {
+        let target = st
+            .current_plate
+            .clone()
+            .or(fallback)
+            .ok_or_else(|| anyhow!("no active plate to pin"))?;
+        if st.pinned_plate.as_deref() == Some(target.as_str()) {
+            st.pinned_plate = None;
+            return Ok(format!("unpinned {target}"));
+        }
+        st.ensure_unflagged(&target)?;
+        st.pinned_plate = Some(target.clone());
+        Ok(format!("pinned {target}"))
+    })?;
+    out!("{message}");
+    Ok(0)
+}
+
+fn cmd_ban(mut args: Args) -> Result<i32> {
+    let reason = args.value("--reason")?.unwrap_or_else(|| "Flagged by user".to_string());
+    let id = args.positional();
+    args.finish()?;
+
+    let mut desk = Desk::take_turn()?;
+    let target = id
+        .or_else(|| desk.state.current_plate.clone())
+        .ok_or_else(|| anyhow!("specify a plate id or apply one first"))?;
+    if desk.almanac.get(&target).is_none() {
+        bail!("unknown plate `{target}`");
+    }
+    // The flag is saved first: it must hold even if the swap below fails.
+    let (state, ()) = State::update(|st| {
+        st.flagged.insert(target.clone(), reason.clone());
+        if st.pinned_plate.as_deref() == Some(target.as_str()) {
+            st.pinned_plate = None;
+        }
+        Ok(())
+    })?;
+    notify_board_refresh();
+    desk.state = state;
+
+    if desk.state.current_plate.as_deref() != Some(target.as_str()) {
+        out!("flagged {target} ({reason})");
+        return Ok(0);
+    }
+    match swap_to_next(&desk)
+        .with_context(|| format!("flagged {target}, but could not swap away from it"))?
+    {
+        Some(next) => out!("flagged {target} ({reason}) and swapped to {next}"),
+        None => out!("flagged {target} ({reason}); there is no other plate to swap to"),
     }
     Ok(0)
 }
 
-fn cmd_pick(rest: &[String]) -> Result<i32> {
-    let (cfg, almanac, mut state) = load_ctx()?;
-    let id = rest.first().ok_or_else(|| anyhow!("usage: daypress pick <id> [--day MM-DD]"))?;
-    if almanac.get(id).is_none() {
+fn cmd_unban(mut args: Args) -> Result<i32> {
+    let id = args.positional().ok_or_else(|| anyhow!("usage: daypress unban <id>"))?;
+    args.finish()?;
+    if update(|st| Ok(st.flagged.remove(&id)))?.is_some() {
+        out!("cleared flag on {id}");
+    } else {
+        out!("{id} was not flagged");
+    }
+    Ok(0)
+}
+
+fn parse_slot(raw: &str) -> Result<String> {
+    if !is_mm_dd(raw) {
+        bail!("`{raw}` is not a day like 12-25 (MM-DD)");
+    }
+    Ok(raw.to_string())
+}
+
+fn cmd_pick(mut args: Args) -> Result<i32> {
+    let day = args.value("--day")?;
+    let id = args.positional().ok_or_else(|| anyhow!("usage: daypress pick <id> [--day MM-DD]"))?;
+    args.finish()?;
+    let date = today();
+    let slot = day.as_deref().map(parse_slot).transpose()?.unwrap_or_else(|| mm_dd_key(date));
+
+    let desk = Desk::take_turn()?;
+    if desk.almanac.get(&id).is_none() {
         bail!("unknown plate `{id}`");
     }
-    let today = Local::now().date_naive();
-    let mut slot = mm_dd_key(today);
-    let mut apply_now = true;
-    if let Some(flag) = rest.get(1)
-        && flag == "--day"
-    {
-        slot = rest.get(2).ok_or_else(|| anyhow!("missing MM-DD after --day"))?.clone();
-        apply_now = slot == mm_dd_key(today);
+    desk.state.ensure_unflagged(&id)?;
+    if slot == mm_dd_key(date) {
+        apply_plate(&desk, &id, &ApplyOpts::on(date), |st| {
+            st.record_pick(&id, &slot);
+            st.pinned_plate = None;
+            st.record_applied(&id, date);
+        })?;
+        return Ok(0);
     }
+    update(|st| {
+        st.record_pick(&id, &slot);
+        Ok(())
+    })?;
+    out!("scheduled {id} for {slot}");
+    Ok(0)
+}
 
-    state.day_overrides.insert(slot.clone(), id.clone());
-    state.pinned_plate = None;
-    if apply_now {
-        let opts = ApplyOpts { date: today, theme_ovr: None, no_card: false, dry_run: false };
-        apply_plate_to_desktop(&cfg, &almanac, &mut state, id, &opts)?;
+fn cmd_unpick(mut args: Args) -> Result<i32> {
+    let day = args.positional();
+    args.finish()?;
+    let slot = day.as_deref().map(parse_slot).transpose()?.unwrap_or_else(|| mm_dd_key(today()));
+    let cleared = update(|st| {
+        let before = st.swaps.len();
+        st.swaps.retain(|date, _| !date.ends_with(&slot));
+        Ok(st.day_overrides.remove(&slot).is_some() || st.swaps.len() != before)
+    })?;
+    if cleared {
+        out!("cleared {slot}; `daypress apply` shows its usual plate");
     } else {
-        state.save_atomic(&paths::state_file())?;
-        notify_board_refresh();
-        println!("scheduled {id} for {slot}");
+        out!("nothing was assigned to {slot}");
     }
     Ok(0)
 }
 
-fn cmd_bias(rest: &[String]) -> Result<i32> {
-    let (_, _, mut state) = load_ctx()?;
-    if rest.len() != 2 {
+fn cmd_bias(mut args: Args) -> Result<i32> {
+    let (Some(cat), Some(weight)) = (args.positional(), args.positional()) else {
         bail!("usage: daypress bias <conifer|fern|fungi|cactus|berry|leaf> <0|1|2>");
-    }
-    let cat =
-        Category::from_str_ci(&rest[0]).ok_or_else(|| anyhow!("unknown category `{}`", rest[0]))?;
-    let w: u8 = rest[1].parse().context("weight must be 0, 1, or 2")?;
+    };
+    args.finish()?;
+    let cat = Category::from_str_ci(&cat).ok_or_else(|| anyhow!("unknown category `{cat}`"))?;
+    let w: u8 = weight.parse().context("weight must be 0, 1, or 2")?;
     if w > 2 {
         bail!("weight must be 0, 1, or 2");
     }
-    state.weights.insert(cat, w);
-    state.save_atomic(&paths::state_file())?;
-    notify_board_refresh();
-    println!("weight {} = {w}x", cat.slug());
+    update(|st| {
+        st.weights.insert(cat, w);
+        Ok(())
+    })?;
+    out!("weight {} = {w}x", cat.slug());
     Ok(0)
 }
 
-fn cmd_theme(rest: &[String]) -> Result<i32> {
-    let (cfg, almanac, mut state) = load_ctx()?;
-    let raw = rest.first().ok_or_else(|| anyhow!("usage: daypress theme <name|default>"))?;
-    if raw == "default" {
-        state.theme_override = None;
-    } else {
-        let preset = ThemePreset::parse(raw, cfg.custom_bg.as_deref())?;
-        state.theme_override = Some(preset.name());
-    }
-    let today = Local::now().date_naive();
-    if let Some(cur) = state.current_plate.clone() {
-        let opts = ApplyOpts { date: today, theme_ovr: None, no_card: false, dry_run: false };
-        apply_plate_to_desktop(&cfg, &almanac, &mut state, &cur, &opts)?;
-    } else {
-        state.save_atomic(&paths::state_file())?;
-        notify_board_refresh();
-    }
+fn cmd_theme(mut args: Args) -> Result<i32> {
+    let raw = args.positional().ok_or_else(|| anyhow!("usage: daypress theme <name|default>"))?;
+    args.finish()?;
+    let desk = Desk::take_turn()?;
+    let chosen = match raw.as_str() {
+        "default" => None,
+        name => Some(ThemePreset::parse(name, desk.cfg.custom_bg.as_deref())?.name()),
+    };
+    let shown = chosen.clone().unwrap_or_else(|| desk.cfg.theme.clone());
+    redraw_current(&desk, Some(&shown), None, |st| st.theme_override = chosen)?;
     Ok(0)
 }
 
-fn cmd_card(rest: &[String]) -> Result<i32> {
-    let (cfg, almanac, mut state) = load_ctx()?;
-    let v = match rest.first().map(String::as_str) {
+fn cmd_card(mut args: Args) -> Result<i32> {
+    let show = match args.positional().as_deref() {
         Some("on" | "true") => true,
         Some("off" | "false") => false,
         _ => bail!("usage: daypress card <on|off>"),
     };
-    state.show_card_override = Some(v);
-    let today = Local::now().date_naive();
-    if let Some(cur) = state.current_plate.clone() {
-        let opts = ApplyOpts { date: today, theme_ovr: None, no_card: false, dry_run: false };
-        apply_plate_to_desktop(&cfg, &almanac, &mut state, &cur, &opts)?;
-    } else {
-        state.save_atomic(&paths::state_file())?;
-        notify_board_refresh();
-    }
+    args.finish()?;
+    let desk = Desk::take_turn()?;
+    redraw_current(&desk, None, Some(show), |st| st.show_card_override = Some(show))?;
     Ok(0)
 }
 
-fn cmd_render(rest: &[String]) -> Result<i32> {
+fn cmd_render(mut args: Args) -> Result<i32> {
+    let out_png = args.value("--out")?.map(PathBuf::from);
+    let theme_name = args.value("--theme")?;
+    let width: Option<u32> = args.number("--width")?;
+    let height: Option<u32> = args.number("--height")?;
+    let no_card = args.flag("--no-card");
+    let no_matte = args.flag("--no-matte");
+    let id = args.positional().ok_or_else(|| anyhow!("usage: daypress render <id> --out <png>"))?;
+    args.finish()?;
+
     let (cfg, almanac, state) = load_ctx()?;
-    let id = rest.first().ok_or_else(|| anyhow!("usage: daypress render <id> --out <png>"))?;
-    let plate = almanac.get(id).ok_or_else(|| anyhow!("unknown plate `{id}`"))?;
-    let raw_svg = almanac.read_svg(id)?;
-
-    let mut out_png: Option<PathBuf> = None;
-    let mut theme_name: Option<String> = None;
-    let mut width = cfg.width;
-    let mut height = cfg.height;
-    let mut no_card = false;
-    let mut no_matte = false;
-
-    let mut i = 1;
-    while i < rest.len() {
-        match rest[i].as_str() {
-            "--out" => {
-                i += 1;
-                out_png =
-                    Some(PathBuf::from(rest.get(i).ok_or_else(|| anyhow!("missing --out path"))?));
-            }
-            "--theme" => {
-                i += 1;
-                theme_name =
-                    Some(rest.get(i).ok_or_else(|| anyhow!("missing --theme name"))?.clone());
-            }
-            "--width" => {
-                i += 1;
-                width = rest.get(i).ok_or_else(|| anyhow!("missing --width"))?.parse()?;
-            }
-            "--height" => {
-                i += 1;
-                height = rest.get(i).ok_or_else(|| anyhow!("missing --height"))?.parse()?;
-            }
-            "--no-card" => no_card = true,
-            "--no-matte" => no_matte = true,
-            other => bail!("unknown flag `{other}` for `daypress render`"),
-        }
-        i += 1;
-    }
-
+    let plate = almanac.get(&id).ok_or_else(|| anyhow!("unknown plate `{id}`"))?;
+    let raw_svg = almanac.read_svg(&id)?;
+    let (width, height) = (width.unwrap_or(cfg.width), height.unwrap_or(cfg.height));
     let out_png = out_png.ok_or_else(|| anyhow!("--out <png> is required"))?;
     let theme = active_theme(&cfg, &state, theme_name.as_deref())?;
     let date_label = format!("DAYPRESS - NO. {:03}", plate.number);
     let mut opts = options_from_config(&cfg, &theme, width, height, !no_card, Some(&date_label));
-    opts.show_matte = !no_matte;
+    opts.show_matte = cfg.show_matte && !no_matte;
     render::render_to_file(&raw_svg, plate, &opts, &out_png)?;
-    println!("rendered {} ({width}x{height}, {}) -> {}", plate.id, theme.name(), out_png.display());
+    out!("rendered {} ({width}x{height}, {}) -> {}", plate.id, theme.name(), out_png.display());
     Ok(0)
 }
 
-fn cmd_trace(rest: &[String]) -> Result<i32> {
-    let src = rest.first().ok_or_else(|| anyhow!("usage: daypress trace <raster> --out <svg>"))?;
-    let mut out_svg: Option<PathBuf> = None;
+fn cmd_trace(mut args: Args) -> Result<i32> {
     let mut opts = TraceOptions::default();
-    let mut json_out = false;
-
-    let mut i = 1;
-    while i < rest.len() {
-        match rest[i].as_str() {
-            "--out" => {
-                i += 1;
-                out_svg =
-                    Some(PathBuf::from(rest.get(i).ok_or_else(|| anyhow!("missing --out path"))?));
-            }
-            "--max-k" => {
-                i += 1;
-                opts.max_k = rest.get(i).ok_or_else(|| anyhow!("missing --max-k"))?.parse()?;
-            }
-            "--k" => {
-                i += 1;
-                opts.fixed_k = Some(rest.get(i).ok_or_else(|| anyhow!("missing --k"))?.parse()?);
-            }
-            "--no-demat" => opts.apply_demat = false,
-            "--turdsize" => {
-                i += 1;
-                opts.turdsize =
-                    Some(rest.get(i).ok_or_else(|| anyhow!("missing --turdsize"))?.parse()?);
-            }
-            "--json" => json_out = true,
-            other => bail!("unknown flag `{other}` for `daypress trace`"),
-        }
-        i += 1;
+    let out_svg = args.value("--out")?.map(PathBuf::from);
+    if let Some(k) = args.number("--max-k")? {
+        opts.max_k = k;
     }
+    opts.fixed_k = args.number("--k")?;
+    opts.turdsize = args.number("--turdsize")?;
+    opts.apply_demat = !args.flag("--no-demat");
+    let json_out = args.flag("--json");
+    let toml_out = args.flag("--toml");
+    let src =
+        args.positional().ok_or_else(|| anyhow!("usage: daypress trace <raster> --out <svg>"))?;
+    args.finish()?;
 
     let out_svg = out_svg.ok_or_else(|| anyhow!("--out <svg> is required"))?;
-    let res = trace_file(std::path::Path::new(src), &opts)?;
-    if let Some(parent) = out_svg.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(&out_svg, &res.svg)?;
+    let res = trace_file(Path::new(&src), &opts)?;
+    write_atomic(&out_svg, res.svg.as_bytes())?;
 
-    if json_out {
-        println!(
+    if toml_out {
+        out!("bg_hex = \"{}\"\ncolors = [", res.bg_hex);
+        for c in &res.colors {
+            out!("  {{ slot = \"{}\", hex = \"{}\" }},", c.slot, c.hex);
+        }
+        out!("]");
+    } else if json_out {
+        out!(
             "{}",
             serde_json::to_string_pretty(&json!({
                 "width": res.width,
@@ -607,7 +690,7 @@ fn cmd_trace(rest: &[String]) -> Result<i32> {
             }))?
         );
     } else {
-        println!(
+        out!(
             "traced {} ({}x{}) -> {} (k={}, {} contours, {:.1} KB, mean dE {:.2}, bg {})",
             src,
             res.width,
@@ -623,12 +706,12 @@ fn cmd_trace(rest: &[String]) -> Result<i32> {
     Ok(0)
 }
 
-fn cmd_status() -> Result<i32> {
+fn cmd_status(args: Args) -> Result<i32> {
+    args.finish()?;
     let (cfg, almanac, state) = load_ctx()?;
-    let today = Local::now().date_naive();
-    let lamp = Lamp::build(Some(&almanac), &state, &cfg, today);
-    println!("{}", lamp.tooltip);
-    println!(
+    let lamp = Lamp::build(Some(&almanac), &state, &cfg, today());
+    out!("{}", lamp.tooltip);
+    out!(
         "theme: {} | card: {} | plates_dir: {} | flagged: {} | seen: {}/{}",
         active_theme(&cfg, &state, None)?.name(),
         active_show_card(&cfg, &state, false),
@@ -640,30 +723,22 @@ fn cmd_status() -> Result<i32> {
     Ok(0)
 }
 
-fn cmd_list(rest: &[String]) -> Result<i32> {
-    let (_, almanac, state) = load_ctx()?;
-    let mut cat_filter: Option<Category> = None;
-    let mut i = 0;
-    while i < rest.len() {
-        if rest[i] == "--cat" {
-            i += 1;
-            let raw = rest.get(i).ok_or_else(|| anyhow!("missing category after --cat"))?;
-            cat_filter = Some(
-                Category::from_str_ci(raw).ok_or_else(|| anyhow!("unknown category `{raw}`"))?,
-            );
-        } else {
-            bail!("unknown argument `{}`", rest[i]);
+fn cmd_list(mut args: Args) -> Result<i32> {
+    let cat_filter = match args.value("--cat")? {
+        Some(raw) => {
+            Some(Category::from_str_ci(&raw).ok_or_else(|| anyhow!("unknown category `{raw}`"))?)
         }
-        i += 1;
-    }
-
+        None => None,
+    };
+    args.finish()?;
+    let (_, almanac, state) = load_ctx()?;
     for p in &almanac.plates {
         if cat_filter.is_some_and(|c| c != p.category) {
             continue;
         }
         let slot = p.day_slot.as_deref().unwrap_or("--");
         let flag = if state.is_flagged(&p.id) { " [FLAGGED]" } else { "" };
-        println!(
+        out!(
             "{:03} {:<24} {:<8} {:<10} {} ({}){flag}",
             p.number,
             p.id,
@@ -676,81 +751,154 @@ fn cmd_list(rest: &[String]) -> Result<i32> {
     Ok(0)
 }
 
-fn cmd_calendar(rest: &[String]) -> Result<i32> {
-    let (_, almanac, state) = load_ctx()?;
-    let today = Local::now().date_naive();
-    let mut month = today.month();
-    if rest.first().map(String::as_str) == Some("--month") {
-        month = rest.get(1).ok_or_else(|| anyhow!("missing month 1..12"))?.parse()?;
-    }
+fn cmd_calendar(mut args: Args) -> Result<i32> {
+    let today = today();
+    let month = args.number("--month")?.unwrap_or_else(|| today.month());
+    args.finish()?;
     if !(1..=12).contains(&month) {
         bail!("month must be 1..12");
     }
+    let (_, almanac, state) = load_ctx()?;
     let mt = month_theme(month);
-    let plates = almanac.for_month(month);
-    println!("{} ({}) - {} plates", mt.name, mt.focus, plates.len());
-    for p in plates {
-        let slot = p.day_slot.as_deref().unwrap_or("pool ");
+    let pool = almanac.for_month(month);
+    out!("{} ({}) - {} plates", mt.name, mt.focus, pool.len());
+
+    let row = |slot: &str, p: &daypress_core::almanac::Plate, note: &str| {
         let flag = if state.is_flagged(&p.id) { " [FLAGGED]" } else { "" };
-        println!(
-            "  {}  {} {:<10} {} - {}{flag}",
-            slot,
+        out!(
+            "  {slot:<5}  {} {:<10} {} - {}{note}{flag}",
             p.category.symbol(),
             p.category.label(),
             p.latin,
             p.common
         );
+    };
+    // Days with a plate of their own, as `apply` will see them this year.
+    let mut placed = Vec::new();
+    let days = (1..=31).filter_map(|d| NaiveDate::from_ymd_opt(today.year(), month, d));
+    for date in days {
+        if let Some(choice) = state.assigned(&almanac, date) {
+            use daypress_core::state::SelectionReason as Why;
+            let note = match choice.reason {
+                Why::Swapped => " (swapped)",
+                Why::Override => " (picked)",
+                _ => "",
+            };
+            row(&mm_dd_key(date), choice.plate, note);
+            placed.push(choice.plate.id.as_str());
+        }
+    }
+    for p in pool {
+        if !placed.contains(&p.id.as_str()) {
+            row("pool", p, "");
+        }
     }
     Ok(0)
 }
 
-fn cmd_stock_check(rest: &[String]) -> Result<i32> {
+fn cmd_stock_check(mut args: Args) -> Result<i32> {
+    let min_days: Option<usize> = args.number("--min-days")?;
+    args.finish()?;
     let (cfg, almanac, state) = load_ctx()?;
-    let mut min_days = cfg.min_stock_days;
-    if rest.first().map(String::as_str) == Some("--min-days") {
-        min_days = rest.get(1).ok_or_else(|| anyhow!("missing --min-days count"))?.parse()?;
-    }
-    match state.stock_check(&almanac, min_days, cfg.cycle) {
-        Ok(()) => {
-            println!(
-                "ok: {} unseen plates ready (minimum: {min_days})",
-                state.unseen_count(&almanac)
-            );
-            Ok(0)
-        }
-        Err(reason) => bail!("{reason}"),
-    }
+    let min_days = min_days.unwrap_or(cfg.min_stock_days);
+    state.stock_check(&almanac, min_days, cfg.cycle).map_err(|reason| anyhow!(reason))?;
+    out!("ok: {} unseen plates ready (minimum: {min_days})", state.unseen_count(&almanac));
+    Ok(0)
 }
 
-fn cmd_doctor() -> Result<i32> {
-    let cfg = Config::load(&paths::config_file()).unwrap_or_default();
-    let pdir = paths::resolve_plates_dir(&cfg);
-    let almanac_ok = Almanac::load(&pdir);
-    let has_potrace = Command::new("potrace")
-        .arg("--version")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false);
-    let has_awww =
-        Command::new("awww").arg("--version").output().map(|o| o.status.success()).unwrap_or(false);
+fn cmd_doctor(args: Args) -> Result<i32> {
+    args.finish()?;
+    let loaded = Loaded::read();
+    let runs = |exe: &str| {
+        Command::new(exe).arg("--version").output().map(|o| o.status.success()).unwrap_or(false)
+    };
+    let word = |ok: bool| if ok { "ok" } else { "MISSING" };
+    let has_potrace = runs("potrace");
+    let apply_cmd = std::env::var("DAYPRESS_APPLY_CMD").unwrap_or(loaded.cfg.apply_cmd.clone());
+    let needs_awww = apply_cmd.split_whitespace().next() == Some("awww");
+    let has_awww = runs("awww");
+    let has_fonts = render::has_fonts();
     let has_board = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.join("daypress-board")))
         .is_some_and(|p| p.is_file());
 
-    println!("config:     {}", paths::config_file().display());
-    println!("state:      {}", paths::state_file().display());
-    println!("plates_dir: {}", pdir.display());
-    match &almanac_ok {
-        Ok(a) => println!("almanac:    ok ({} plates)", a.plates.len()),
-        Err(e) => println!("almanac:    FAIL ({e:#})"),
+    out!("config:     {}", paths::config_file().display());
+    out!("state:      {}", paths::state_file().display());
+    out!("plates_dir: {}", loaded.plates_dir.display());
+    match &loaded.almanac {
+        Some(a) => out!("almanac:    ok ({} plates)", a.plates.len()),
+        None => out!("almanac:    FAIL"),
     }
-    println!("potrace:    {}", if has_potrace { "ok" } else { "MISSING" });
-    println!("awww:       {}", if has_awww { "ok" } else { "MISSING" });
-    println!("board bin:  {}", if has_board { "ok" } else { "MISSING" });
+    out!("potrace:    {}", word(has_potrace));
+    out!("awww:       {}", if needs_awww { word(has_awww) } else { "not used by apply_cmd" });
+    out!("fonts:      {}", word(has_fonts));
+    out!("board bin:  {}", word(has_board));
+    if let Some(e) = &loaded.state.last_error {
+        out!("last apply: FAIL ({e})");
+    }
+    for e in &loaded.errors {
+        out!("FAIL:       {e}");
+    }
 
-    if almanac_ok.is_err() || !has_potrace || !has_awww {
-        return Ok(1);
+    let healthy = loaded.errors.is_empty()
+        && loaded.state.last_error.is_none()
+        && has_potrace
+        && has_fonts
+        && (has_awww || !needs_awww);
+    Ok(i32::from(!healthy))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_apply_command_reports_failure_and_never_hangs() {
+        let png = Path::new("/tmp/it's here.png");
+        let wait = Duration::from_secs(5);
+        assert!(run_apply_command("test {path} = \"/tmp/it's here.png\"", png, wait).is_ok());
+        let err = run_apply_command("exit 3", png, wait).unwrap_err().to_string();
+        assert!(err.contains("exit status: 3"), "{err}");
+        let started = Instant::now();
+        let slow = run_apply_command("sleep 30; true", png, Duration::from_millis(200));
+        assert!(slow.unwrap_err().to_string().contains("took over"));
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
-    Ok(0)
+
+    #[test]
+    fn slots_are_real_days() {
+        assert_eq!(parse_slot("12-25").unwrap(), "12-25");
+        for bad in ["13-99", "12-5", "--day=12-25"] {
+            assert!(parse_slot(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn help_names_every_subcommand() {
+        for cmd in [
+            "bar",
+            "toggle",
+            "show",
+            "apply",
+            "next",
+            "pin",
+            "ban",
+            "unban",
+            "pick",
+            "unpick",
+            "bias",
+            "theme",
+            "card",
+            "render",
+            "trace",
+            "status",
+            "list",
+            "calendar",
+            "stock-check",
+            "doctor",
+        ] {
+            assert!(USAGE.contains(&format!("\n  daypress {cmd}")), "{cmd}");
+        }
+    }
 }
