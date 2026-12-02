@@ -69,7 +69,7 @@ impl ThemePreset {
 
 pub fn parse_hex(hex: &str) -> Result<[u8; 3]> {
     let s = hex.trim().strip_prefix('#').unwrap_or(hex.trim());
-    if s.len() != 6 {
+    if s.len() != 6 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
         bail!("expected #rrggbb hex color, got `{hex}`");
     }
     let r = u8::from_str_radix(&s[0..2], 16)?;
@@ -127,6 +127,9 @@ pub fn oklab_to_hex(ok: [f64; 3]) -> String {
     ])
 }
 
+/// Grounds lighter than this take the paper grade.
+const PAPER_GROUND_L: f64 = 0.42;
+
 /// Grade one raw hex color under `preset` with blend `embrace` (`0.0..=1.0`).
 pub fn grade_hex(raw_hex: &str, preset: &ThemePreset, embrace: f64) -> String {
     let t = embrace.clamp(0.0, 1.0);
@@ -138,7 +141,10 @@ pub fn grade_hex(raw_hex: &str, preset: &ThemePreset, embrace: f64) -> String {
     let c = a.hypot(b);
     let h = b.atan2(a);
 
-    if *preset == ThemePreset::WarmPaper {
+    // A ground lighter than the dark ramp's floor can't lift shadows above
+    // itself: dark inks carry the contrast there, as on paper.
+    let bg_l = hex_to_oklab(&preset.bg_hex("#1d222b"))[0];
+    if bg_l > PAPER_GROUND_L {
         let warm_shadow = hex_to_oklab("#3b3028");
         let c2 = if c > 0.001 { 0.115 * (c / 0.16).tanh() } else { c };
         let a2 = c2 * h.cos();
@@ -159,7 +165,6 @@ pub fn grade_hex(raw_hex: &str, preset: &ThemePreset, embrace: f64) -> String {
         _ => hex_to_oklab("#2e3440"),
     };
     let snow_l = hex_to_oklab("#d8dee9")[0];
-    let bg_l = hex_to_oklab(&preset.bg_hex("#1d222b"))[0];
     let floor_l = bg_l + 0.08;
 
     let c_target = 0.088 * (c / 0.145).tanh();
@@ -203,6 +208,28 @@ mod tests {
             l_dark < l_mid && l_mid < l_moss,
             "shadows must stay monotonic: {l_dark} < {l_mid} < {l_moss}"
         );
+    }
+
+    #[test]
+    fn no_ground_inverts_dark_and_light_inks() {
+        let grays = ["#101010", "#303030", "#505050", "#707070", "#909090"];
+        for ground in ["#000000", "#404040", "#4c4c4c", "#606060", "#808080", "#c0c0c0", "#f5f5f5"]
+        {
+            let theme = ThemePreset::parse(ground, None).unwrap();
+            let ls: Vec<f64> =
+                grays.iter().map(|g| hex_to_oklab(&grade_hex(g, &theme, 0.90))[0]).collect();
+            assert!(ls.is_sorted(), "{ground} inverted the inks: {ls:?}");
+        }
+        let ink = grade_hex("#101010", &ThemePreset::parse("#f5f5f5", None).unwrap(), 0.90);
+        assert!(hex_to_oklab(&ink)[0] < 0.35, "dark ink must stay dark on a light ground: {ink}");
+    }
+
+    #[test]
+    fn refuses_anything_but_six_hex_digits() {
+        for bad in ["#\u{20ac}\u{20ac}", "#a\u{e9}123", "#+f+f+f", "#12345", "#1234567"] {
+            assert!(parse_hex(bad).is_err(), "{bad} should be refused");
+        }
+        assert_eq!(parse_hex("#1D222b").unwrap(), [29, 34, 43]);
     }
 
     #[test]
