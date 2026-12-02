@@ -3,17 +3,21 @@ name: CI
 on:
   push:
     branches: [main]
+    # suite.toml stays checked: the platforms it claims are tested here.
     paths-ignore:
       - "**.md"
-      - "docs/**"
+      - "docs/assets/hero.*"
+      - "docs/assets/examples/**"
       - "LICENSE"
-      - "AGENTS.md"
   pull_request:
     paths-ignore:
       - "**.md"
-      - "docs/**"
+      - "docs/assets/hero.*"
+      - "docs/assets/examples/**"
       - "LICENSE"
-      - "AGENTS.md"
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -29,17 +33,26 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
+          toolchain: stable
           components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Format
         run: cargo fmt --all -- --check
+      - name: Platforms
+        # The jobs here cover Linux only, so suite.toml may claim only Linux.
+        run: |
+          python3 - <<'PY'
+          import tomllib
+          claimed = tomllib.load(open("docs/assets/suite.toml", "rb"))["platforms"]
+          assert claimed == ["linux"], f"add CI for {claimed} before claiming it"
+          PY
       - name: Libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends potrace
+          sudo apt-get install -y --no-install-recommends potrace fonts-liberation libgtk-4-bin
           .github/scripts/gtk4-layer-shell.sh
       - name: Build
         run: cargo build --workspace --locked
@@ -47,3 +60,5 @@ jobs:
         run: cargo test --workspace --locked -- --nocapture
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Drawer screenshots
+        run: .github/scripts/board-shots.sh target/debug
