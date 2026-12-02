@@ -207,6 +207,7 @@ def plate_layers(plate_id, theme="nord", embrace=0.90):
     start = svg.find(">") + 1
     end = svg.rfind("</svg>")
     inner = svg[start:end] if end > start else svg
+    inner = re.sub(r"\s*<style>.*?</style>", "", inner, count=1, flags=re.S)
     inner = re.sub(r'<rect\b[^>]*fill="' + re.escape(bg_hex) + r'"[^>]*/>\s*', "", inner, count=1)
     inner = re.sub(r"\.000000\b", "", inner)
     inner = re.sub(r"\s*\n\s*", " ", inner)
@@ -525,7 +526,10 @@ def _catalog(o, spots, y):
         fx += pw + 5
     y += 28
 
-    o.append(tx(PAD, y + 9, "PLATES (33 SHOWN)", 10, DIM, 700, attrs='letter-spacing="0.8"'))
+    o.append(tx(PAD, y + 9, "PLATES (1-16 OF 33)", 10, DIM, 700, attrs='letter-spacing="0.8"'))
+    for px, glyph, tint in [(PAD + IW - 46, "\u2039", DIM), (PAD + IW - 20, "\u203a", FG)]:
+        o.append(f'<rect x="{px:.1f}" y="{y - 4}" width="20" height="17" rx="8.5" fill="{TILE}" stroke="{TILE_LINE}"/>')
+        o.append(tx(px + 10, y + 8.5, glyph, 11, tint, 600, "middle"))
     y += 16
     cw = (IW - 8) / 2
     items = [

@@ -1,4 +1,5 @@
 <svg viewBox="0 0 1376 768" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+  <style>:root { --bg: #1f252b; --c0: #48786e; --c1: #395f5b; --c2: #8cada9; --c3: #b48d6e; --c4: #755e6b; --c5: #56404f; --c6: #857a8a; --c7: #906954; }</style>
   <rect width="1376" height="768" fill="var(--bg)"/>
   <g transform="translate(0.000000,768.000000) scale(1.000000,-1.000000)" fill="var(--c0)" stroke="var(--c0)" stroke-width="0.83" stroke-linejoin="round">
     <path d="M1118 696 c0 -7 20 -40 23 -38 0 0 1 0 2 -1 0 -1 0 -1 -1 -1 -1 1 -1
