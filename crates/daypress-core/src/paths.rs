@@ -9,8 +9,18 @@ fn env_path(key: &str) -> Option<PathBuf> {
     env::var_os(key).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
+/// `key` as an XDG base directory, which the spec says to ignore unless absolute.
+fn xdg_path(key: &str) -> Option<PathBuf> {
+    env_path(key).filter(|p| p.is_absolute())
+}
+
+/// The user's home (`$HOME`, else the account database). Without either, a
+/// path that can't be created, so writes fail instead of landing in the
+/// working directory.
 pub fn home_dir() -> PathBuf {
-    env_path("HOME").unwrap_or_else(|| PathBuf::from("."))
+    env::home_dir()
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| PathBuf::from("/nonexistent/daypress-home-is-not-set"))
 }
 
 /// Expand leading `~/` to `$HOME/`.
@@ -25,23 +35,25 @@ pub fn expand_tilde(raw: &str) -> PathBuf {
 }
 
 pub fn config_home() -> PathBuf {
-    env_path("XDG_CONFIG_HOME").unwrap_or_else(|| home_dir().join(".config"))
+    xdg_path("XDG_CONFIG_HOME").unwrap_or_else(|| home_dir().join(".config"))
 }
 
 pub fn state_home() -> PathBuf {
-    env_path("XDG_STATE_HOME").unwrap_or_else(|| home_dir().join(".local/state"))
+    xdg_path("XDG_STATE_HOME").unwrap_or_else(|| home_dir().join(".local/state"))
 }
 
 pub fn data_home() -> PathBuf {
-    env_path("XDG_DATA_HOME").unwrap_or_else(|| home_dir().join(".local/share"))
+    xdg_path("XDG_DATA_HOME").unwrap_or_else(|| home_dir().join(".local/share"))
 }
 
 pub fn cache_home() -> PathBuf {
-    env_path("XDG_CACHE_HOME").unwrap_or_else(|| home_dir().join(".cache"))
+    xdg_path("XDG_CACHE_HOME").unwrap_or_else(|| home_dir().join(".cache"))
 }
 
-pub fn runtime_home() -> PathBuf {
-    env_path("XDG_RUNTIME_DIR").unwrap_or_else(env::temp_dir)
+/// Whether this process runs against its own directories (`DAYPRESS_RUNTIME_DIR`)
+/// and must leave other apps' live drawers alone.
+pub fn is_isolated() -> bool {
+    env_path("DAYPRESS_RUNTIME_DIR").is_some()
 }
 
 pub fn config_dir() -> PathBuf {
@@ -53,11 +65,17 @@ pub fn state_dir() -> PathBuf {
 }
 
 pub fn runtime_dir() -> PathBuf {
-    env_path("DAYPRESS_RUNTIME_DIR").unwrap_or_else(|| runtime_home().join("daypress"))
+    // Without a runtime dir, stay inside the user's own cache: a fixed name in
+    // the shared temp dir could belong to someone else.
+    env_path("DAYPRESS_RUNTIME_DIR").unwrap_or_else(|| {
+        xdg_path("XDG_RUNTIME_DIR")
+            .map(|d| d.join("daypress"))
+            .unwrap_or_else(|| cache_home().join("daypress/run"))
+    })
 }
 
 pub fn cache_dir() -> PathBuf {
-    cache_home().join("daypress")
+    env_path("DAYPRESS_CACHE_DIR").unwrap_or_else(|| cache_home().join("daypress"))
 }
 
 pub fn config_file() -> PathBuf {
@@ -72,8 +90,28 @@ pub fn state_file() -> PathBuf {
     state_dir().join("state.json")
 }
 
+/// Held for each load, change and save of `state.json`.
+pub fn state_lock() -> PathBuf {
+    state_dir().join("state.lock")
+}
+
+/// Held while a command renders and applies, so desktop changes take turns.
+pub fn apply_lock() -> PathBuf {
+    state_dir().join("apply.lock")
+}
+
 pub fn last_render_png() -> PathBuf {
     cache_dir().join("current.png")
+}
+
+/// Where `apply --dry-run` renders.
+pub fn dry_run_png() -> PathBuf {
+    cache_dir().join("dry-run.png")
+}
+
+/// Held by the one running board for as long as it lives.
+pub fn board_lock() -> PathBuf {
+    runtime_dir().join("board.lock")
 }
 
 pub fn board_socket() -> PathBuf {
