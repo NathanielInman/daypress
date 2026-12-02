@@ -4,7 +4,7 @@
 
 ![Daypress animated overview](docs/assets/hero.svg)
 
-Daypress turns flat botanical specimen plates into resolution-independent SVG artwork and renders them at native display resolution with OKLCH palette harmonization, subtle vignette matting, and an optional left-side Species Info Card. It includes a native vector tracer, a scriptable CLI, a Waybar status lamp (`custom/daypress`), a GTK4 Layer-Shell drawer (`daypress-board`), and a 33-plate curated starter almanac covering all 31 days of December plus spring and summer seeds.
+Daypress turns flat botanical specimen plates into resolution-independent SVG artwork and renders them at any display resolution and shape with OKLCH palette harmonization, subtle vignette matting, and an optional left-side Species Info Card. It includes a native vector tracer, a scriptable CLI, a Waybar status lamp (`custom/daypress`), a GTK4 Layer-Shell drawer (`daypress-board`), and a 33-plate curated starter almanac covering all 31 days of December plus spring and summer seeds.
 
 ---
 
@@ -45,17 +45,17 @@ Clicking the leaf lamp (`󰌪`) in Waybar opens the GTK4 Layer-Shell drawer anch
 The workspace has three crates:
 
 - **`crates/daypress-core`**: configuration (`config.toml`), XDG paths, 12-month botanical calendar (`Conifer`, `Fern`, `Fungi`, `Cactus`, `Berry`, `Leaf`), atomic JSON rotation state, OKLCH palette grader, `resvg` PNG/RGBA compositor, native de-matting SVG vector tracer (`trace.rs`), Waybar JSON formatter, and Waybar CSS/JSONC reader.
-- **`crates/daypress`**: fast CLI (`apply`, `next`, `pin`, `ban`, `unban`, `pick`, `bias`, `theme`, `card`, `render`, `trace`, `status`, `list`, `calendar`, `stock-check`, `doctor`, `bar`, `toggle`, `show`).
-- **`crates/daypress-board`**: optional GTK4 + `gtk4-layer-shell` Wayland drawer inheriting Waybar colors and font automatically from `~/.config/waybar/style.css`, with headless Broadway screenshot support (`GDK_BACKEND=broadway daypress-board --shot out.png`).
+- **`crates/daypress`**: fast CLI (`apply`, `next`, `pin`, `ban`, `unban`, `pick`, `unpick`, `bias`, `theme`, `card`, `render`, `trace`, `status`, `list`, `calendar`, `stock-check`, `doctor`, `bar`, `toggle`, `show`).
+- **`crates/daypress-board`**: optional GTK4 + `gtk4-layer-shell` Wayland drawer inheriting Waybar colors and font automatically from `~/.config/waybar/style.css`, with headless Broadway screenshot support (with `gtk4-broadwayd :5` running: `GDK_BACKEND=broadway BROADWAY_DISPLAY=:5 daypress-board --shot out.png`).
 
 ---
 
 ## Installation (Arch Linux)
 
-Runtime dependencies: `gtk4`, `gtk4-layer-shell`, `potrace`, and `awww`.
+Runtime dependencies: `gtk4`, `gtk4-layer-shell`, `potrace`, `awww`, and a font for the species card (`ttf-liberation` is what it was drawn with; any installed font works).
 
 ```bash
-sudo pacman -S --needed gtk4 gtk4-layer-shell potrace awww
+sudo pacman -S --needed gtk4 gtk4-layer-shell potrace awww ttf-liberation
 git clone https://github.com/NathanielInman/daypress.git ~/Sites/daypress
 cd ~/Sites/daypress
 cargo build --release --locked
@@ -65,22 +65,27 @@ install -Dm644 plates/* -t ~/.local/share/daypress/plates/
 daypress doctor
 ```
 
+Prebuilt Linux binaries for x86_64 and aarch64, with the plates, are on the [releases page](https://github.com/NathanielInman/daypress/releases).
+
 ---
 
 ## CLI Usage
 
 ```bash
 daypress apply                   # Resolve today's plate, render PNG, apply with awww
+daypress apply --plate <id>      # Show this plate for the rest of today
+daypress apply --dry-run         # Only render, to the cache's dry-run.png
 daypress next                    # Swap immediately to the next in-season plate
 daypress pin [id|off]            # Pin current (or named) plate, or release active pin
 daypress ban [id] --reason "..." # Flag a plate out of rotation and swap away
 daypress unban <id>              # Clear a flag on a plate
-daypress pick <id> --day MM-DD   # Assign a specimen to a calendar slot and apply
+daypress pick <id> --day MM-DD   # Assign a specimen to a day, every year (applies if it is today)
+daypress unpick [MM-DD]          # Clear that day's pick and any swap
 daypress bias <cat> <0|1|2>      # Set category representation weight (conifer..leaf)
 daypress theme <name>            # Switch theme (nord|nord0|gruvbox|catppuccin|warm-paper|raw)
 daypress card <on|off>           # Toggle the left-side Species Info Card
 daypress render <id> --out out.png [--theme nord] [--width 2560] [--height 1440]
-daypress trace input.jpg --out plates/my-plate.svg [--max-k 12] [--json]
+daypress trace input.jpg --out plates/my-plate.svg [--max-k 12] [--json|--toml]
 daypress list [--cat fern]       # List cataloged plates
 daypress calendar [--month 12]   # Inspect themed monthly calendar slots
 daypress stock-check             # Exit non-zero when unseen plate stock runs low
@@ -94,11 +99,13 @@ daypress toggle                  # Open or close daypress-board under the bar la
 `daypress trace` converts clean botanical illustrations into variable-tokenized SVG plates:
 
 1. Suppresses high-gradient edge transition pixels when sampling foreground seeds.
-2. Selects the optimal palette count `K` (`4..=max_k`) by CIELAB Delta-E reconstruction elbow.
+2. Picks palette colors by farthest-point seeding in CIELAB, then merges any pair closer than 8.5 Delta-E, up to `--max-k` (2 to 16) colors. `--k` fixes the count instead.
 3. Strips anti-aliased edge bleed around foreground silhouettes in linear RGB (`sRGB -> linear` de-matting) so trace paths never leave dark/light fringe artifacts or isolated 1 px flecks.
 4. Traces smooth multi-layer Bézier masks through `potrace` and writes `<style>:root { --bg: ...; --c0: ...; }</style>` variables for zero-retrace live re-theming.
 
-Use `--json` to emit the traced `bg_hex` and `colors` table ready to paste into `~/.local/share/daypress/plates/almanac.toml`.
+Artwork with transparency is traced on a plain ground it stands out from. The same image always gives the same trace.
+
+Use `--toml` to print the traced `bg_hex` and `colors` ready to paste into `~/.local/share/daypress/plates/almanac.toml`, or `--json` for the full report.
 
 ---
 
@@ -159,6 +166,8 @@ min_stock_days = 7
 cycle = "almanac" # or "annual"
 apply_cmd = "awww img {path} --transition-type fade --transition-duration 2"
 ```
+
+`apply_cmd` runs through `sh` and is stopped after 60 seconds. Every command that changes the desktop waits for the one before it, and a plate is only recorded as shown once `apply_cmd` succeeds.
 
 Drop custom GTK4 rules into `~/.config/daypress/style.css` if you want to override colors beyond automatic Waybar inheritance.
 

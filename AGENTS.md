@@ -5,7 +5,7 @@ Daily vector botanical wallpapers for Wayland (`awww`) with OKLCH palette gradin
 ## Crates
 
 - `daypress-core`: config, XDG paths, 12-month almanac & category weights, selection state, OKLCH grader, SVG species card compositor + `resvg` rasterizer, native de-matting tracer, Waybar lamp + bar stylesheet parser. No Wayland/GTK4.
-- `daypress`: single CLI & Waybar module (`bar`, `toggle`, `show`, `apply`, `next`, `pin`, `ban`, `unban`, `pick`, `bias`, `theme`, `card`, `render`, `trace`, `status`, `list`, `calendar`, `stock-check`, `doctor`).
+- `daypress`: single CLI & Waybar module (`bar`, `toggle`, `show`, `apply`, `next`, `pin`, `ban`, `unban`, `pick`, `unpick`, `bias`, `theme`, `card`, `render`, `trace`, `status`, `list`, `calendar`, `stock-check`, `doctor`).
 - `daypress-board`: Linux GTK4 + `gtk4-layer-shell` drawer anchored via `bar-anchor`, with headless Broadway screenshot support (`GDK_BACKEND=broadway daypress-board --shot out.png [today|calendar|catalog]`).
 
 ## Build and test
@@ -19,7 +19,23 @@ Check `free -g` has at least 16 GB available, then run under `lowprio`:
 
 ## Isolation
 
-Set `DAYPRESS_CONFIG_DIR`, `DAYPRESS_STATE_DIR`, `DAYPRESS_PLATES_DIR`, and `DAYPRESS_RUNTIME_DIR` to test against isolated directories without touching the live desktop setup.
+Set all of these to test without touching the live desktop setup:
+
+- `DAYPRESS_CONFIG_DIR`, `DAYPRESS_STATE_DIR`, `DAYPRESS_CACHE_DIR` (`current.png` lands here), `DAYPRESS_PLATES_DIR`
+- `DAYPRESS_RUNTIME_DIR`: keep the path short (it holds a socket). While it is set the board leaves other apps' drawers alone.
+- `DAYPRESS_APPLY_CMD=true`: replaces `apply_cmd`, so `awww` never runs
+
+`crates/daypress/tests/cli.rs` drives the CLI this way and `.github/scripts/board-shots.sh <bin dir> [out dir]` draws the drawer.
+
+## State
+
+- `State::update` is the only way to change `state.json`: it locks, reloads, changes and saves. Nothing slow belongs inside it.
+- A command that renders and applies holds a `Desk` (the apply lock) throughout, and records the plate only after `apply_cmd` succeeded.
+- `swaps` are for one `YYYY-MM-DD` (`next`, `ban`, `apply --plate`); `day_overrides` repeat every `MM-DD` (`pick`).
+
+## Release
+
+Set `version` in `Cargo.toml`, run `cargo update --workspace`, commit as `chore(release): X.Y.Z`, then push a `vX.Y.Z` tag. `release.yml` builds and publishes it.
 
 ## Local install
 
@@ -47,7 +63,8 @@ sweep hold it to `platforms`.
   Before a push it runs clippy for every platform listed (needs
   `rustup target add x86_64-pc-windows-gnu aarch64-apple-darwin` and, for
   crates with C code, `mingw-w64-gcc`). A failure there is a broken build on
-  that platform: fix it, don't push past it with `--no-verify`.
+  that platform, or a platform it has no target for: fix it, don't push past
+  it with `--no-verify`.
 - Code for one platform goes behind `#[cfg(...)]`, helpers included: a
   function only Linux calls is dead code on Windows, and `-D warnings` fails
   the build there.
