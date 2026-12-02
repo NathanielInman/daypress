@@ -4,14 +4,17 @@
 //! adaptive flat-interior clustering, and invokes `potrace` for Bezier tracing.
 
 use anyhow::{Context, Result, anyhow, bail};
-use image::RgbImage;
+use image::{DynamicImage, ImageReader, RgbImage};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 use crate::almanac::PlateColor;
 use crate::oklch::{format_hex, srgb_to_lin};
+
+/// The most colors a trace may use: labels and edge tables are sized by it.
+pub const MAX_K: usize = 16;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TraceOptions {
@@ -87,7 +90,8 @@ fn median_of(vals: &mut [f64]) -> f64 {
 
 fn detect_modal_border_bg(lab: &[[f64; 3]], w: usize, h: usize, pad: usize) -> [f64; 3] {
     let mut border_pts = Vec::new();
-    let mut bins: HashMap<(i32, i32, i32), Vec<[f64; 3]>> = HashMap::new();
+    // Ordered, so equally common grounds always resolve the same way.
+    let mut bins: BTreeMap<(i32, i32, i32), Vec<[f64; 3]>> = BTreeMap::new();
     for y in 0..h {
         for x in 0..w {
             if y < pad || y >= h.saturating_sub(pad) || x < pad || x >= w.saturating_sub(pad) {
@@ -190,7 +194,7 @@ struct QuantizedBins {
 }
 
 fn build_rgb_bins(rgb: &[u8], lab: &[[f64; 3]], mask: &[bool], min_count: usize) -> QuantizedBins {
-    let mut acc: HashMap<u32, ([f64; 3], usize)> = HashMap::new();
+    let mut acc: BTreeMap<u32, ([f64; 3], usize)> = BTreeMap::new();
     for (idx, &keep) in mask.iter().enumerate() {
         if !keep {
             continue;
@@ -251,6 +255,9 @@ fn discover_palette(
         }
         if f.iter().filter(|&&b| b).count() < 500 { eroded } else { f }
     };
+
+    // Line art thinner than the erosion leaves no interior to sample.
+    let flat_int = if flat_int.contains(&true) { flat_int } else { fg_mask.to_vec() };
 
     let min_bin = if fixed_k.is_some() { 12 } else { 25 };
     let bins = build_rgb_bins(rgb, lab, &flat_int, min_bin);
@@ -477,7 +484,7 @@ fn demat_edges(rgb: &[u8], labels: &mut [u8], w: usize, h: usize, k: usize) -> (
                 let d_cur_s = dist3(ps, fg_s[cur as usize]);
                 let d_cur_l = dist3(pl, fg_l[cur as usize]);
 
-                let mut nbr_cnts = [0usize; 16];
+                let mut nbr_cnts = [0usize; MAX_K];
                 let y0 = (y as isize - rad).max(0) as usize;
                 let y1 = (y as isize + rad).min(h as isize - 1) as usize;
                 let x0 = (x as isize - rad).max(0) as usize;
@@ -485,7 +492,7 @@ fn demat_edges(rgb: &[u8], labels: &mut [u8], w: usize, h: usize, k: usize) -> (
                 for ny in y0..=y1 {
                     for nx in x0..=x1 {
                         let nl = snap[ny * w + nx] as usize;
-                        if nl < k && nl < 16 {
+                        if nl < k {
                             nbr_cnts[nl] += 1;
                         }
                     }
@@ -586,14 +593,14 @@ fn trace_mask_potrace(
         .spawn()
         .context("spawning potrace (is potrace installed?)")?;
 
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(&pbm)?;
-    }
+    // A potrace that quits early breaks the pipe; its own message says why.
+    let fed = child.stdin.take().map(|mut stdin| stdin.write_all(&pbm));
     let output = child.wait_with_output()?;
     if !output.status.success() {
         let err = String::from_utf8_lossy(&output.stderr);
         bail!("potrace exited with {}: {err}", output.status);
     }
+    fed.transpose().context("feeding potrace")?;
 
     let svg = String::from_utf8(output.stdout).context("potrace emitted non-UTF-8 SVG")?;
     let g_start = match svg.find("<g ") {
@@ -640,18 +647,23 @@ fn build_svg(
     labels: &[u8],
     w: usize,
     h: usize,
-    k: usize,
+    bg_hex: &str,
+    colors: &[PlateColor],
     turd: usize,
     opt: f64,
 ) -> Result<(String, usize)> {
+    // Defaults, so the plate also draws on its own in a browser or editor.
+    let vars: String =
+        colors.iter().map(|c| format!(" --{}: {};", c.slot, c.hex)).collect::<Vec<_>>().concat();
     let mut lines = vec![
         format!(
             "<svg viewBox=\"0 0 {w} {h}\" preserveAspectRatio=\"xMidYMid slice\" xmlns=\"http://www.w3.org/2000/svg\">"
         ),
+        format!("  <style>:root {{ --bg: {bg_hex};{vars} }}</style>"),
         format!("  <rect width=\"{w}\" height=\"{h}\" fill=\"var(--bg)\"/>"),
     ];
     let mut contours = 0usize;
-    for ci in 0..k {
+    for ci in 0..colors.len() {
         let mask: Vec<bool> = labels.iter().map(|&l| l == ci as u8).collect();
         if !mask.iter().any(|&b| b) {
             continue;
@@ -679,6 +691,11 @@ pub fn trace_rgb_image(img: &RgbImage, opts: &TraceOptions) -> Result<TraceResul
     let h = img.height() as usize;
     if w < 32 || h < 32 {
         bail!("image too small to trace ({w}x{h})");
+    }
+    for (name, k) in [("--max-k", Some(opts.max_k)), ("--k", opts.fixed_k)] {
+        if let Some(k) = k.filter(|k| !(2..=MAX_K).contains(k)) {
+            bail!("{name} must be from 2 to {MAX_K} (got {k})");
+        }
     }
 
     let raw = img.as_raw();
@@ -722,7 +739,7 @@ pub fn trace_rgb_image(img: &RgbImage, opts: &TraceOptions) -> Result<TraceResul
     let assign_edge = |y: usize, x: usize, idx: usize| -> u8 {
         let p = lab[idx];
         let d_bg = dist3(p, bg_lab);
-        let mut d_fg = [0.0f64; 16];
+        let mut d_fg = [0.0f64; MAX_K];
         let mut nearest = 0usize;
         let mut d_nearest = f64::INFINITY;
         for ci in 0..k {
@@ -862,9 +879,9 @@ pub fn trace_rgb_image(img: &RgbImage, opts: &TraceOptions) -> Result<TraceResul
             ((6.0 * n_px as f64) / (1000.0 * 562.0)).round().max(6.0) as usize
         }
     });
-    let (mut svg, mut contours) = build_svg(&full_lbl, w, h, k_final, base_turd, 0.30)?;
+    let (mut svg, mut contours) = build_svg(&full_lbl, w, h, &bg_hex, &colors, base_turd, 0.30)?;
     if svg.len() > 143_360 {
-        (svg, contours) = build_svg(&full_lbl, w, h, k_final, base_turd * 2, 0.45)?;
+        (svg, contours) = build_svg(&full_lbl, w, h, &bg_hex, &colors, base_turd * 2, 0.45)?;
     }
 
     Ok(TraceResult {
@@ -883,9 +900,36 @@ pub fn trace_rgb_image(img: &RgbImage, opts: &TraceOptions) -> Result<TraceResul
 }
 
 pub fn trace_file(src: &Path, opts: &TraceOptions) -> Result<TraceResult> {
-    let img =
-        image::open(src).with_context(|| format!("opening raster {}", src.display()))?.to_rgb8();
-    trace_rgb_image(&img, opts)
+    // Content decides the format; plenty of JPEGs are named .png.
+    let img = ImageReader::open(src)
+        .and_then(ImageReader::with_guessed_format)
+        .with_context(|| format!("opening raster {}", src.display()))?
+        .decode()
+        .with_context(|| format!("decoding raster {}", src.display()))?;
+    trace_rgb_image(&flatten(img), opts)
+}
+
+/// Put artwork with transparency on a plain ground it stands out from.
+fn flatten(img: DynamicImage) -> RgbImage {
+    if !img.color().has_alpha() {
+        return img.to_rgb8();
+    }
+    let rgba = img.to_rgba8();
+    let (mut lum, mut weight) = (0.0f64, 0.0f64);
+    for p in rgba.pixels() {
+        let a = f64::from(p[3]) / 255.0;
+        lum += a * srgb_pixel_to_lab(p[0], p[1], p[2])[0];
+        weight += a;
+    }
+    let ground: [u8; 3] =
+        if weight > 0.0 && lum / weight > 60.0 { [0x1d, 0x22, 0x2b] } else { [0xf4, 0xed, 0xe1] };
+    RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
+        let p = rgba.get_pixel(x, y);
+        let a = f64::from(p[3]) / 255.0;
+        let over =
+            |c: usize| (f64::from(p[c]) * a + f64::from(ground[c]) * (1.0 - a)).round() as u8;
+        image::Rgb([over(0), over(1), over(2)])
+    })
 }
 
 #[cfg(test)]
@@ -909,5 +953,75 @@ mod tests {
         assert!(res.contours >= 2);
         assert!(res.svg.contains("var(--bg)"));
         assert!(res.svg.contains("var(--c0)"));
+        assert!(res.svg.contains(":root { --bg: #1d222b; --c0: #"));
+    }
+
+    /// Two equally common grounds around a grid of swatches: all ties.
+    fn swatches() -> RgbImage {
+        RgbImage::from_fn(192, 96, |x, y| {
+            if !(16..176).contains(&x) || !(16..80).contains(&y) {
+                let dark = x < 96;
+                return image::Rgb(if dark { [29, 34, 43] } else { [244, 237, 225] });
+            }
+            let (cx, cy) = (((x - 16) / 20) as u8, ((y - 16) / 16) as u8);
+            image::Rgb([cx * 30 + 10, cy * 60 + 20, 200 - cx * 20])
+        })
+    }
+
+    #[test]
+    fn the_same_image_always_traces_the_same() {
+        let first = trace_rgb_image(&swatches(), &TraceOptions::default()).unwrap();
+        for _ in 0..4 {
+            let again = trace_rgb_image(&swatches(), &TraceOptions::default()).unwrap();
+            assert_eq!((&again.bg_hex, &again.svg), (&first.bg_hex, &first.svg));
+        }
+    }
+
+    #[test]
+    fn color_counts_outside_the_tables_are_refused() {
+        for (max_k, fixed_k) in [(17, None), (0, None), (12, Some(17)), (12, Some(1))] {
+            let opts = TraceOptions { max_k, fixed_k, ..TraceOptions::default() };
+            let err = trace_rgb_image(&swatches(), &opts).unwrap_err().to_string();
+            assert!(err.contains("from 2 to 16"), "{err}");
+        }
+        let opts = TraceOptions { max_k: MAX_K, fixed_k: Some(MAX_K), ..TraceOptions::default() };
+        assert!(trace_rgb_image(&swatches(), &opts).unwrap().k_selected <= MAX_K);
+    }
+
+    #[test]
+    fn one_pixel_line_art_traces_without_an_interior() {
+        let mut img = RgbImage::from_pixel(120, 120, image::Rgb([244, 237, 225]));
+        for i in 30..90 {
+            img.put_pixel(i, i, image::Rgb([20, 20, 20]));
+            img.put_pixel(i, 119 - i, image::Rgb([20, 20, 20]));
+        }
+        let res = trace_rgb_image(&img, &TraceOptions::default()).unwrap();
+        assert!(res.k_selected >= 1);
+    }
+
+    #[test]
+    fn transparency_is_ground_and_the_file_name_is_not_the_format() {
+        let dir = crate::fsutil::TestDir::new("trace-alpha");
+        let path = dir.0.join("art.png");
+        for (ink, ground) in [([0u8, 0, 0], "#f4ede1"), ([240, 240, 240], "#1d222b")] {
+            // The hidden color under alpha 0 must not show up in the trace.
+            let mut img = image::RgbaImage::from_pixel(120, 90, image::Rgba([0, 0, 255, 0]));
+            for y in 25..65 {
+                for x in 40..80 {
+                    img.put_pixel(x, y, image::Rgba([ink[0], ink[1], ink[2], 255]));
+                }
+            }
+            img.save(&path).unwrap();
+            let res = trace_file(&path, &TraceOptions::default()).unwrap();
+            assert_eq!((res.bg_hex.as_str(), res.contours), (ground, 1));
+        }
+        let mut rgb = RgbImage::from_pixel(120, 90, image::Rgb([244, 237, 225]));
+        for y in 25..65 {
+            for x in 40..80 {
+                rgb.put_pixel(x, y, image::Rgb([160, 20, 20]));
+            }
+        }
+        rgb.save_with_format(&path, image::ImageFormat::Jpeg).unwrap();
+        assert!(trace_file(&path, &TraceOptions::default()).is_ok());
     }
 }
