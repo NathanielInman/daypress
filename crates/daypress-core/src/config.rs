@@ -1,6 +1,6 @@
 //! Configuration model stored in `~/.config/daypress/config.toml`.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -84,19 +84,25 @@ impl Config {
     /// Load configuration from `path`, returning `Config::default()` if the file does not exist.
     pub fn load(path: &Path) -> Result<Self> {
         match std::fs::read_to_string(path) {
-            Ok(raw) => toml::from_str(&raw)
-                .with_context(|| format!("invalid config at {}", path.display())),
+            Ok(raw) => {
+                let cfg: Self = toml::from_str(&raw)
+                    .with_context(|| format!("invalid config at {}", path.display()))?;
+                cfg.validate().with_context(|| format!("invalid config at {}", path.display()))?;
+                Ok(cfg)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(e).with_context(|| format!("reading config {}", path.display())),
         }
     }
 
-    pub fn save(&self, path: &Path) -> Result<()> {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
+    fn validate(&self) -> Result<()> {
+        if !self.nord_embrace.is_finite() {
+            bail!("nord_embrace must be a number from 0.0 to 1.0");
         }
-        let raw = toml::to_string_pretty(self)?;
-        std::fs::write(path, raw)?;
+        crate::render::check_size(self.width, self.height)?;
+        if self.apply_cmd.trim().is_empty() {
+            bail!("apply_cmd is empty (use \"true\" to render without applying)");
+        }
         Ok(())
     }
 }
@@ -117,11 +123,21 @@ mod tests {
     }
 
     #[test]
+    fn rejects_values_that_would_break_a_render() {
+        let dir = crate::fsutil::TestDir::new("cfg-bad");
+        let path = dir.0.join("config.toml");
+        for bad in ["nord_embrace = nan", "width = 0", "height = 100000", "apply_cmd = ''"] {
+            std::fs::write(&path, bad).unwrap();
+            assert!(Config::load(&path).is_err(), "{bad} should be refused");
+        }
+    }
+
+    #[test]
     fn partial_toml_keeps_defaults() {
-        let tmp = std::env::temp_dir().join("daypress_partial_cfg_test.toml");
+        let dir = crate::fsutil::TestDir::new("cfg");
+        let tmp = dir.0.join("config.toml");
         std::fs::write(&tmp, "theme = \"gruvbox\"\nshow_card = false\n").unwrap();
         let cfg = Config::load(&tmp).unwrap();
-        let _ = std::fs::remove_file(&tmp);
         assert_eq!(cfg.theme, "gruvbox");
         assert!(!cfg.show_card);
         assert_eq!(cfg.width, 2560);
