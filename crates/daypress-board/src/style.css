@@ -15,6 +15,22 @@ window.daypress {
     background-color: transparent;
 }
 
+/* The desktop's GTK theme paints buttons with images and shadows of its own,
+   which would cover the colors below. */
+.panel button {
+    background-image: none;
+    box-shadow: none;
+    text-shadow: none;
+    outline-offset: -2px;
+    min-width: 0;
+    min-height: 0;
+    color: @dp_fg;
+}
+
+.panel button:disabled {
+    opacity: 0.5;
+}
+
 .panel {
     background-color: @dp_panel;
     color: @dp_fg;
@@ -93,7 +109,7 @@ window.daypress {
     color: @dp_bad;
 }
 
-.tabs button {
+.panel .tabs button {
     background-color: @dp_well;
     color: @dp_dim;
     border: 1px solid transparent;
@@ -103,15 +119,28 @@ window.daypress {
     font-weight: 600;
 }
 
-.tabs button:hover {
+.panel .tabs button:hover {
     color: @dp_fg;
     background-color: @dp_tile_hover;
 }
 
-.tabs button.active {
+.panel .tabs button.active {
     background-color: alpha(@dp_accent, 0.18);
     color: @dp_fg;
     border-color: alpha(@dp_accent, 0.45);
+}
+
+.card.bad {
+    border-color: alpha(@dp_bad, 0.6);
+}
+
+.card.bad .key-tag,
+.flag-note {
+    color: @dp_bad;
+}
+
+.flag-note {
+    font-size: 11px;
 }
 
 .card {
@@ -163,60 +192,60 @@ window.daypress {
     color: @dp_fg;
 }
 
-button.action {
+.panel button.action {
     background-color: @dp_tile;
     color: @dp_fg;
     border: 1px solid @dp_tile_border;
     border-radius: 8px;
-    padding: 6px 10px;
+    padding: 6px 6px;
     font-size: 11px;
     font-weight: 600;
 }
 
-button.action:hover {
+.panel button.action:hover {
     background-color: @dp_tile_hover;
     border-color: alpha(@dp_accent, 0.45);
 }
 
-button.action.active {
+.panel button.action.active {
     background-color: alpha(@dp_accent, 0.22);
     border-color: @dp_accent;
     color: @dp_fg;
 }
 
-button.action.danger {
+.panel button.action.danger {
     color: @dp_bad;
 }
 
-button.action.danger:hover {
+.panel button.action.danger:hover {
     background-color: alpha(@dp_bad, 0.2);
     border-color: @dp_bad;
 }
 
-.pill {
+.panel button.pill {
     background-color: @dp_tile;
     color: @dp_dim;
     border: 1px solid @dp_tile_border;
     border-radius: 999px;
-    padding: 3px 8px;
+    padding: 3px 6px;
     min-width: 0;
     min-height: 0;
     font-size: 11px;
     font-weight: 600;
 }
 
-.pill:hover {
+.panel button.pill:hover {
     background-color: @dp_tile_hover;
     color: @dp_fg;
 }
 
-.pill.active {
+.panel button.pill.active {
     background-color: alpha(@dp_accent, 0.22);
     border-color: @dp_accent;
     color: @dp_fg;
 }
 
-button.month-tile {
+.panel button.month-tile {
     background-color: @dp_well;
     border: 1px solid @dp_tile_border;
     border-radius: 8px;
@@ -224,11 +253,11 @@ button.month-tile {
     min-height: 0;
 }
 
-button.month-tile:hover {
+.panel button.month-tile:hover {
     background-color: @dp_tile_hover;
 }
 
-button.month-tile.active {
+.panel button.month-tile.active {
     background-color: alpha(@dp_accent, 0.16);
     border-color: @dp_accent;
 }
@@ -250,7 +279,7 @@ button.month-tile.active {
     color: @dp_dim;
 }
 
-button.day-tile {
+.panel button.day-tile {
     background-color: @dp_well;
     border: 1px solid @dp_tile_border;
     border-radius: 6px;
@@ -259,20 +288,24 @@ button.day-tile {
     min-height: 24px;
 }
 
-button.day-tile:hover {
+.panel button.day-tile:hover {
     background-color: @dp_tile_hover;
 }
 
-button.day-tile.selected {
+.panel button.day-tile.selected {
     background-color: alpha(@dp_accent, 0.18);
     border-color: @dp_accent;
 }
 
-button.day-tile.today {
+.panel button.day-tile.today {
     border-color: @dp_ok;
 }
 
-button.day-tile.empty-day {
+.panel button.day-tile.flagged {
+    border-color: alpha(@dp_bad, 0.55);
+}
+
+.panel button.day-tile.empty-day {
     opacity: 0.45;
 }
 
@@ -289,7 +322,7 @@ button.day-tile.empty-day {
     padding: 5px 6px;
 }
 
-button.bias-seg {
+.panel button.bias-seg {
     background-color: @dp_tile;
     color: @dp_dim;
     border: 1px solid transparent;
@@ -301,33 +334,33 @@ button.bias-seg {
     min-height: 0;
 }
 
-button.bias-seg:hover {
+.panel button.bias-seg:hover {
     color: @dp_fg;
 }
 
-button.bias-seg.active {
+.panel button.bias-seg.active {
     background-color: alpha(@dp_accent, 0.24);
     border-color: @dp_accent;
     color: @dp_fg;
 }
 
-button.plate-card {
+.panel button.plate-card {
     background-color: @dp_well;
     border: 1px solid @dp_tile_border;
     border-radius: 9px;
     padding: 6px;
 }
 
-button.plate-card:hover {
+.panel button.plate-card:hover {
     background-color: @dp_tile_hover;
     border-color: alpha(@dp_accent, 0.45);
 }
 
-button.plate-card.current {
+.panel button.plate-card.current {
     border-color: @dp_ok;
 }
 
-button.plate-card.flagged {
+.panel button.plate-card.flagged {
     border-color: alpha(@dp_bad, 0.55);
 }
 

@@ -3,6 +3,7 @@
 use crate::anim::{Motion, Spring};
 use crate::icons;
 use crate::linux::{find_monitor, load_config};
+use crate::runner::Runner;
 use crate::stage::Stage;
 use async_channel::Sender;
 use bar_anchor::Anchor;
@@ -10,7 +11,7 @@ use bar_anchor::outside::Outside;
 use chrono::{Datelike, Local, NaiveDate};
 use daypress_core::almanac::{Almanac, Category, Plate, month_theme};
 use daypress_core::config::Config;
-use daypress_core::lamp::{LEAF, Lamp};
+use daypress_core::lamp::{LEAF, Loaded};
 use daypress_core::oklch::ThemePreset;
 use daypress_core::paths;
 use daypress_core::render::{self, options_from_config};
@@ -20,12 +21,17 @@ use gtk::{gdk, glib};
 use gtk4_layer_shell::{Edge as LsEdge, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 const DRAWER_MAX_HEIGHT: f64 = 0.80;
 const DRAWER_GAP: f64 = 8.0;
+/// How long a first `f` waits for the second that confirms it.
+const CONFIRM: Duration = Duration::from_secs(4);
+/// Plates on one catalog page.
+const PAGE: usize = 16;
+/// Previews kept; enough for the whole catalog in one theme.
+const TEXTURES_KEPT: usize = 128;
 const THEMES: [(&str, &str); 6] = [
     ("nord", "Nord"),
     ("nord0", "Nord 0"),
@@ -37,10 +43,14 @@ const THEMES: [(&str, &str); 6] = [
 
 pub enum Msg {
     OtherDrawerOpened,
-    Control { cmd: String, anchor: Option<Anchor> },
+    Control {
+        cmd: String,
+        anchor: Option<Anchor>,
+    },
     Refresh,
     Restyle,
-    Notice(String, bool),
+    /// A `daypress` command finished, with what went wrong if it failed.
+    CommandDone(Option<String>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -84,6 +94,13 @@ struct PreviewKey {
     theme: String,
     show_card: bool,
     width: u32,
+    /// What else shapes the pixels: the config's look and the plate's files.
+    look: (u64, bool, Option<String>),
+    files: (Option<SystemTime>, Option<SystemTime>),
+}
+
+fn mtime(path: &std::path::Path) -> Option<SystemTime> {
+    std::fs::metadata(path).ok().and_then(|m| m.modified().ok())
 }
 
 pub struct Drawer {
@@ -91,7 +108,7 @@ pub struct Drawer {
     /// Closes the drawer on an outside press, which still lands. Only a
     /// layer surface has one.
     outside: Option<Rc<Outside>>,
-    tx: Sender<Msg>,
+    runner: Runner,
     stage: Stage,
     spring: Spring,
     visible: Cell<bool>,
@@ -106,6 +123,11 @@ pub struct Drawer {
     selected_month: Cell<u32>,
     selected_day: Cell<Option<(u32, u32)>>,
     filter: Cell<CatFilter>,
+    page: Cell<usize>,
+    /// The plate the first `f` named, and when.
+    flag_armed: RefCell<Option<(String, Instant)>>,
+    /// The shortcut still held down, so its repeats don't run it again.
+    held_key: Cell<Option<gdk::Key>>,
     notice_timer: RefCell<Option<glib::SourceId>>,
     textures: RefCell<HashMap<PreviewKey, gdk::MemoryTexture>>,
     shooting: Cell<bool>,
@@ -127,35 +149,20 @@ fn wrapped(text: &str, classes: &[&str]) -> gtk::Label {
     l
 }
 
-fn daypress_exe() -> PathBuf {
-    std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.join("daypress")))
-        .filter(|p| p.is_file())
-        .unwrap_or_else(|| PathBuf::from("daypress"))
+fn error_card(title: &str, detail: &str) -> gtk::Box {
+    let card = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    card.add_css_class("card");
+    card.add_css_class("bad");
+    card.append(&label(title, &["key-tag"]));
+    card.append(&wrapped(detail, &["species-meta"]));
+    card
 }
 
-fn run_daypress_bg(tx: Sender<Msg>, args: Vec<String>) {
-    std::thread::spawn(move || {
-        let res = std::process::Command::new(daypress_exe())
-            .args(&args)
-            .stdin(std::process::Stdio::null())
-            .output();
-        match res {
-            Ok(out) if out.status.success() => {
-                let _ = tx.send_blocking(Msg::Refresh);
-            }
-            Ok(out) => {
-                let err = String::from_utf8_lossy(&out.stderr);
-                let msg = err.lines().last().unwrap_or("command failed").trim().to_string();
-                let _ = tx.send_blocking(Msg::Notice(msg, true));
-            }
-            Err(e) => {
-                let _ =
-                    tx.send_blocking(Msg::Notice(format!("failed running daypress: {e}"), true));
-            }
-        }
-    });
+/// Text that may be cut short with an ellipsis rather than widen the drawer.
+fn ellipsized(text: &str, classes: &[&str]) -> gtk::Label {
+    let l = label(text, classes);
+    l.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    l
 }
 
 fn days_in_month(year: i32, month: u32) -> u32 {
@@ -171,10 +178,8 @@ fn resolve_active_plate<'a>(
     cfg: &Config,
     today: NaiveDate,
 ) -> Option<&'a Plate> {
-    if let Some(id) = &state.current_plate
-        && let Some(p) = almanac.get(id)
-        && !state.is_flagged(&p.id)
-    {
+    // What is on the desktop, flagged or not: the buttons act on it.
+    if let Some(p) = state.current_plate.as_deref().and_then(|id| almanac.get(id)) {
         return Some(p);
     }
     state.resolve_plate(almanac, today, cfg.cycle).map(|c| c.plate)
@@ -255,23 +260,11 @@ impl Drawer {
         window.set_child(Some(&stage));
 
         let today = Local::now().date_naive();
-        let initial_month = {
-            let pdir = paths::resolve_plates_dir(&cfg);
-            let m = today.month();
-            if let Ok(alm) = Almanac::load(&pdir)
-                && alm.for_month(m).len() >= 3
-            {
-                m
-            } else {
-                12
-            }
-        };
-
         let outside = layer.then(|| Outside::new(&window, "daypress"));
         let d = Rc::new(Self {
             window,
             outside,
-            tx,
+            runner: Runner::new(tx),
             stage,
             spring,
             visible: Cell::new(false),
@@ -283,9 +276,12 @@ impl Drawer {
             chip,
             notice,
             content,
-            selected_month: Cell::new(initial_month),
-            selected_day: Cell::new(Some((12, if today.month() == 12 { today.day() } else { 2 }))),
+            selected_month: Cell::new(today.month()),
+            selected_day: Cell::new(Some((today.month(), today.day()))),
             filter: Cell::new(CatFilter::All),
+            page: Cell::new(0),
+            flag_armed: RefCell::new(None),
+            held_key: Cell::new(None),
             notice_timer: RefCell::new(None),
             textures: RefCell::new(HashMap::new()),
             shooting: Cell::new(false),
@@ -331,9 +327,27 @@ impl Drawer {
 
         let keys = gtk::EventControllerKey::new();
         let w = Rc::downgrade(self);
-        keys.connect_key_pressed(move |_, key, _, _| {
+        keys.connect_key_pressed(move |_, key, _, mods| {
             let Some(d) = w.upgrade() else { return glib::Propagation::Proceed };
+            let chord = gdk::ModifierType::CONTROL_MASK
+                | gdk::ModifierType::ALT_MASK
+                | gdk::ModifierType::SUPER_MASK
+                | gdk::ModifierType::META_MASK
+                | gdk::ModifierType::HYPER_MASK;
+            if mods.intersects(chord) {
+                return glib::Propagation::Proceed;
+            }
+            let repeat = d.held_key.replace(Some(key)) == Some(key);
+            if repeat && matches!(key, gdk::Key::n | gdk::Key::p | gdk::Key::f | gdk::Key::c) {
+                return glib::Propagation::Stop;
+            }
             d.on_key(key)
+        });
+        let w = Rc::downgrade(self);
+        keys.connect_key_released(move |_, _, _, _| {
+            if let Some(d) = w.upgrade() {
+                d.held_key.set(None);
+            }
         });
         self.window.add_controller(keys);
     }
@@ -344,9 +358,10 @@ impl Drawer {
             gdk::Key::_1 => self.set_tab(Tab::Today),
             gdk::Key::_2 => self.set_tab(Tab::Calendar),
             gdk::Key::_3 => self.set_tab(Tab::Catalog),
+            gdk::Key::n | gdk::Key::p | gdk::Key::f | gdk::Key::c if self.runner.busy() => {}
             gdk::Key::n => self.send_cli(["next"]),
             gdk::Key::p => self.send_cli(["pin"]),
-            gdk::Key::f => self.send_cli(["ban", "--reason", "flagged via board"]),
+            gdk::Key::f => self.flag_by_key(),
             gdk::Key::c => self.toggle_card(),
             _ => return glib::Propagation::Proceed,
         }
@@ -361,8 +376,33 @@ impl Drawer {
         if self.shooting.get() {
             return;
         }
-        let vec: Vec<String> = args.into_iter().map(Into::into).collect();
-        run_daypress_bg(self.tx.clone(), vec);
+        self.runner.send(args.into_iter().map(Into::into).collect());
+    }
+
+    /// Flagging swaps the wallpaper and takes the plate out of rotation, so the
+    /// key asks for itself twice.
+    fn flag_by_key(self: &Rc<Self>) {
+        let loaded = Loaded::read();
+        let today = Local::now().date_naive();
+        let Some(plate) = loaded
+            .almanac
+            .as_ref()
+            .and_then(|a| resolve_active_plate(a, &loaded.state, &loaded.cfg, today))
+        else {
+            return;
+        };
+        if loaded.state.is_flagged(&plate.id) {
+            self.show_notice(&format!("{} is already flagged", plate.latin), false);
+            return;
+        }
+        let armed = self.flag_armed.borrow_mut().take();
+        if armed.is_some_and(|(id, at)| id == plate.id && at.elapsed() < CONFIRM) {
+            self.show_notice("", false);
+            self.send_cli(["ban", &plate.id, "--reason", "flagged via board"]);
+        } else {
+            *self.flag_armed.borrow_mut() = Some((plate.id.clone(), Instant::now()));
+            self.show_notice(&format!("Press f again to flag {}", plate.latin), false);
+        }
     }
 
     fn toggle_card(self: &Rc<Self>) {
@@ -387,25 +427,30 @@ impl Drawer {
                 "hide" => self.hide(),
                 _ => self.open(anchor),
             },
-            Msg::Refresh => {
-                *self.cfg.borrow_mut() = load_config();
-                if self.visible.get() {
-                    self.render();
-                }
-            }
+            Msg::Refresh => self.refresh(),
             Msg::Restyle => {
                 let cfg = load_config();
                 crate::theme::apply(&cfg);
-                *self.cfg.borrow_mut() = cfg;
-                if self.visible.get() {
-                    self.render();
-                }
+                self.refresh();
             }
-            Msg::Notice(text, is_bad) => self.show_notice(&text, is_bad),
+            Msg::CommandDone(failure) => {
+                self.runner.done();
+                if let Some(text) = failure {
+                    self.show_notice(&text, true);
+                }
+                self.refresh();
+            }
         }
     }
 
-    fn show_notice(&self, text: &str, is_bad: bool) {
+    fn refresh(self: &Rc<Self>) {
+        *self.cfg.borrow_mut() = load_config();
+        if self.visible.get() {
+            self.render();
+        }
+    }
+
+    fn show_notice(self: &Rc<Self>, text: &str, is_bad: bool) {
         if let Some(src) = self.notice_timer.borrow_mut().take() {
             src.remove();
         }
@@ -416,11 +461,13 @@ impl Drawer {
             self.notice.remove_css_class("bad");
         }
         self.notice.set_visible(!text.is_empty());
-        let n = self.notice.clone();
-        let timer = self.notice_timer.borrow_mut();
-        drop(timer);
-        let id = glib::timeout_add_local_once(Duration::from_secs(4), move || {
-            n.set_visible(false);
+        let w = Rc::downgrade(self);
+        let id = glib::timeout_add_local_once(CONFIRM, move || {
+            if let Some(d) = w.upgrade() {
+                // A timer that has fired must not be removed again.
+                d.notice_timer.borrow_mut().take();
+                d.notice.set_visible(false);
+            }
         });
         *self.notice_timer.borrow_mut() = Some(id);
     }
@@ -436,11 +483,19 @@ impl Drawer {
         }
         self.stage.set_anchor(anchor);
         let was_visible = self.visible.replace(true);
+        if !was_visible && !self.shooting.get() {
+            let today = Local::now().date_naive();
+            self.selected_month.set(today.month());
+            self.selected_day.set(Some((today.month(), today.day())));
+            self.held_key.set(None);
+        }
         self.render();
         self.window.set_visible(true);
         self.window.present();
         if !was_visible && !self.shooting.get() {
-            bar_anchor::drawers::opened("daypress");
+            if !paths::is_isolated() {
+                bar_anchor::drawers::opened("daypress");
+            }
             self.spring.play_in(0);
         }
     }
@@ -489,6 +544,8 @@ impl Drawer {
             theme: theme_name.to_string(),
             show_card,
             width: w,
+            look: (cfg.nord_embrace.to_bits(), cfg.show_matte, cfg.custom_bg.clone()),
+            files: (mtime(&almanac.svg_path(&plate.id)), mtime(&almanac.dir.join("almanac.toml"))),
         };
         if let Some(tex) = self.textures.borrow().get(&key) {
             return Some(tex.clone());
@@ -508,7 +565,11 @@ impl Drawer {
             &bytes,
             (w * 4) as usize,
         );
-        self.textures.borrow_mut().insert(key, tex.clone());
+        let mut textures = self.textures.borrow_mut();
+        if textures.len() >= TEXTURES_KEPT {
+            textures.clear();
+        }
+        textures.insert(key, tex.clone());
         Some(tex)
     }
 
@@ -518,8 +579,10 @@ impl Drawer {
         }
     }
 
-    fn update_header(&self, alm: Option<&Almanac>, state: &State, cfg: &Config, today: NaiveDate) {
-        let lamp_data = Lamp::build(alm, state, cfg, today);
+    fn update_header(&self, loaded: &Loaded, today: NaiveDate) {
+        let Loaded { cfg, state, .. } = loaded;
+        let alm = loaded.almanac.as_ref();
+        let lamp_data = loaded.lamp(today);
         let status_cls = lamp_data.class.as_str();
         for cls in ["pinned", "low", "error", "armed"] {
             self.lamp.remove_css_class(cls);
@@ -536,7 +599,9 @@ impl Drawer {
         self.chip.set_text(chip_txt);
 
         let theme_name = state.theme_override.as_deref().unwrap_or(&cfg.theme);
-        if let Some(a) = alm
+        if !loaded.errors.is_empty() {
+            self.sub.set_text("Setup needs attention");
+        } else if let Some(a) = alm
             && let Some(p) = resolve_active_plate(a, state, cfg, today)
         {
             self.sub.set_text(&format!("{} ({})", p.latin, theme_name));
@@ -548,13 +613,10 @@ impl Drawer {
     }
 
     pub fn render(self: &Rc<Self>) {
-        let cfg = self.cfg.borrow().clone();
-        let state = State::load(&paths::state_file()).unwrap_or_default();
-        let pdir = paths::resolve_plates_dir(&cfg);
-        let alm = Almanac::load(&pdir).ok();
+        let loaded = Loaded::read();
         let today = Local::now().date_naive();
 
-        self.update_header(alm.as_ref(), &state, &cfg, today);
+        self.update_header(&loaded, today);
         let cur_tab = self.tab.get();
         for (t, b) in &self.tabs {
             if *t == cur_tab {
@@ -565,24 +627,21 @@ impl Drawer {
         }
 
         self.clear_content();
-        let Some(almanac) = alm else {
-            let card = gtk::Box::new(gtk::Orientation::Vertical, 6);
-            card.add_css_class("card");
-            card.append(&wrapped(
-                &format!(
-                    "Could not load plates from {}. Run `daypress doctor` to check paths.",
-                    pdir.display()
-                ),
-                &["small", "dim"],
-            ));
-            self.content.append(&card);
-            return;
-        };
+        let Loaded { cfg, state, almanac, errors, .. } = &loaded;
+        if let Some(e) = &state.last_error {
+            self.content.append(&error_card("LAST APPLY FAILED", e));
+        }
+        // Defaults standing in for a file that can't be read would only
+        // mislead, and every command would refuse it too.
+        for e in errors {
+            self.content.append(&error_card("SETUP PROBLEM", e));
+        }
+        let Some(almanac) = almanac.as_ref().filter(|_| errors.is_empty()) else { return };
 
         match cur_tab {
-            Tab::Today => self.render_today(&almanac, &state, &cfg, today),
-            Tab::Calendar => self.render_calendar(&almanac, &state, &cfg, today),
-            Tab::Catalog => self.render_catalog(&almanac, &state, &cfg),
+            Tab::Today => self.render_today(almanac, state, cfg, today),
+            Tab::Calendar => self.render_calendar(almanac, state, cfg, today),
+            Tab::Catalog => self.render_catalog(almanac, state, cfg),
         }
     }
 
@@ -604,7 +663,7 @@ impl Drawer {
             let pic = gtk::Picture::for_paintable(&tex);
             pic.set_can_shrink(true);
             pic.set_content_fit(gtk::ContentFit::Contain);
-            pic.set_size_request(368, 207);
+            pic.set_size_request(362, 204);
             frame.append(&pic);
         }
         self.content.append(&frame);
@@ -616,8 +675,15 @@ impl Drawer {
         let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let titles = gtk::Box::new(gtk::Orientation::Vertical, 1);
         titles.set_hexpand(true);
-        titles.append(&label(&plate.latin, &["species-latin"]));
-        titles.append(&label(&format!("{} - {}", plate.common, plate.family), &["species-common"]));
+        titles.append(&ellipsized(&plate.latin, &["species-latin"]));
+        titles.append(&ellipsized(
+            &format!("{} - {}", plate.common, plate.family),
+            &["species-common"],
+        ));
+        let flagged = state.flagged.get(&plate.id);
+        if let Some(reason) = flagged {
+            titles.append(&ellipsized(&format!("Flagged: {reason}"), &["flag-note"]));
+        }
         top.append(&titles);
 
         let badge = gtk::Box::new(gtk::Orientation::Horizontal, 4);
@@ -647,9 +713,11 @@ impl Drawer {
             }
         });
 
+        let is_flagged = flagged.is_some();
         let pinned = state.pinned_plate.is_some();
         let b_pin = gtk::Button::with_label(if pinned { "Unpin" } else { "Pin" });
         b_pin.add_css_class("action");
+        b_pin.set_sensitive(pinned || !is_flagged);
         if pinned {
             b_pin.add_css_class("active");
         }
@@ -677,14 +745,20 @@ impl Drawer {
             }
         });
 
-        let b_flag = gtk::Button::with_label("Flag");
+        let b_flag = gtk::Button::with_label(if is_flagged { "Unflag" } else { "Flag" });
         b_flag.add_css_class("action");
-        b_flag.add_css_class("danger");
+        if !is_flagged {
+            b_flag.add_css_class("danger");
+        }
         let w = Rc::downgrade(self);
         let pid = plate.id.clone();
         b_flag.connect_clicked(move |_| {
             if let Some(d) = w.upgrade() {
-                d.send_cli(["ban", &pid, "--reason", "flagged from drawer"]);
+                if is_flagged {
+                    d.send_cli(["unban", &pid]);
+                } else {
+                    d.send_cli(["ban", &pid, "--reason", "flagged from drawer"]);
+                }
             }
         });
 
@@ -797,11 +871,8 @@ impl Drawer {
         for day in 1..=ndays {
             let date = NaiveDate::from_ymd_opt(year, sel_m, day).unwrap_or(today);
             let mm_dd = mm_dd_key(date);
-            let slot_plate = state
-                .day_overrides
-                .get(&mm_dd)
-                .and_then(|id| alm.get(id))
-                .or_else(|| alm.for_slot(&mm_dd));
+            let slot_plate = state.assigned(alm, date).map(|c| c.plate);
+            let slot_flagged = slot_plate.is_some_and(|p| state.is_flagged(&p.id));
 
             let btn = gtk::Button::new();
             btn.add_css_class("day-tile");
@@ -825,10 +896,15 @@ impl Drawer {
             if let Some(p) = slot_plate {
                 let dot = gtk::Label::new(None);
                 dot.set_markup(&format!(
-                    "<span foreground=\"{}\" size=\"x-small\">\u{25cf}</span>",
-                    p.category.nord_hex()
+                    "<span foreground=\"{}\" size=\"x-small\">{}</span>",
+                    p.category.nord_hex(),
+                    if slot_flagged { "\u{25cb}" } else { "\u{25cf}" },
                 ));
-                btn.set_tooltip_text(Some(&format!("{}: {} ({})", mm_dd, p.latin, p.common)));
+                let note = if slot_flagged { ", flagged" } else { "" };
+                btn.set_tooltip_text(Some(&format!("{}: {} ({}){note}", mm_dd, p.latin, p.common)));
+                if slot_flagged {
+                    btn.add_css_class("flagged");
+                }
                 box_d.append(&dot);
             } else {
                 let dot = gtk::Label::new(Some("-"));
@@ -853,12 +929,7 @@ impl Drawer {
         // Selected day inspection card
         let day = sel_day.unwrap_or(1).min(ndays);
         let sel_date = NaiveDate::from_ymd_opt(year, sel_m, day).unwrap_or(today);
-        let mm_dd = mm_dd_key(sel_date);
-        let resolved = state
-            .day_overrides
-            .get(&mm_dd)
-            .and_then(|id| alm.get(id))
-            .or_else(|| alm.for_slot(&mm_dd));
+        let resolved = state.assigned(alm, sel_date).map(|c| c.plate);
 
         let detail = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         detail.add_css_class("card");
@@ -880,12 +951,17 @@ impl Drawer {
                 &format!("{} - Plate #{:03}", sel_date.format("%b %d"), p.number),
                 &["key-tag"],
             ));
-            info.append(&label(&p.latin, &["species-common"]));
-            info.append(&label(&p.common, &["species-meta"]));
+            let flagged = state.is_flagged(&p.id);
+            info.append(&ellipsized(&p.latin, &["species-common"]));
+            info.append(&ellipsized(&p.common, &["species-meta"]));
+            if flagged {
+                info.append(&label("Flagged: skipped on its day", &["flag-note"]));
+            }
 
             let btns = gtk::Box::new(gtk::Orientation::Horizontal, 6);
             let b_apply = gtk::Button::with_label("Apply Today");
             b_apply.add_css_class("action");
+            b_apply.set_sensitive(!flagged);
             b_apply.set_focus_on_click(false);
             let w = Rc::downgrade(self);
             let pid = p.id.clone();
@@ -896,6 +972,7 @@ impl Drawer {
             });
             let b_pin = gtk::Button::with_label("Pin");
             b_pin.add_css_class("action");
+            b_pin.set_sensitive(!flagged);
             b_pin.set_focus_on_click(false);
             let w = Rc::downgrade(self);
             let pid2 = p.id.clone();
@@ -984,6 +1061,7 @@ impl Drawer {
             b.connect_clicked(move |_| {
                 if let Some(d) = w.upgrade() {
                     d.filter.set(flt);
+                    d.page.set(0);
                     d.render();
                 }
             });
@@ -1003,15 +1081,48 @@ impl Drawer {
             })
             .collect();
 
-        self.content
-            .append(&label(&format!("PLATES ({} SHOWN)", filtered.len()), &["section-label"]));
+        let pages = filtered.len().div_ceil(PAGE).max(1);
+        let page = self.page.get().min(pages - 1);
+        self.page.set(page);
+        let shown = &filtered[page * PAGE..filtered.len().min((page + 1) * PAGE)];
+        let head = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let count = if pages == 1 {
+            format!("PLATES ({})", filtered.len())
+        } else {
+            let first = page * PAGE + 1;
+            format!("PLATES ({first}-{} OF {})", page * PAGE + shown.len(), filtered.len())
+        };
+        let count = label(&count, &["section-label"]);
+        count.set_hexpand(true);
+        head.append(&count);
+        if pages > 1 {
+            for (text, tip, to) in [
+                ("\u{2039}", "Earlier plates", page.checked_sub(1)),
+                ("\u{203a}", "Later plates", Some(page + 1).filter(|p| *p < pages)),
+            ] {
+                let b = gtk::Button::with_label(text);
+                b.add_css_class("pill");
+                b.set_focus_on_click(false);
+                b.set_tooltip_text(Some(tip));
+                b.set_sensitive(to.is_some());
+                let w = Rc::downgrade(self);
+                b.connect_clicked(move |_| {
+                    if let (Some(d), Some(to)) = (w.upgrade(), to) {
+                        d.page.set(to);
+                        d.render();
+                    }
+                });
+                head.append(&b);
+            }
+        }
+        self.content.append(&head);
 
         let grid = gtk::Grid::new();
         grid.set_column_spacing(8);
         grid.set_row_spacing(8);
         grid.set_column_homogeneous(true);
 
-        for (idx, plate) in filtered.iter().take(16).enumerate() {
+        for (idx, plate) in shown.iter().enumerate() {
             let is_cur = state.current_plate.as_deref() == Some(plate.id.as_str());
             let is_flag = state.is_flagged(&plate.id);
 
@@ -1069,14 +1180,21 @@ impl Drawer {
 
             grid.attach(&btn, (idx % 2) as i32, (idx / 2) as i32, 1, 1);
         }
-        if filtered.len() == 1 {
+        if shown.len() == 1 {
             grid.attach(&gtk::Box::new(gtk::Orientation::Horizontal, 0), 1, 0, 1, 1);
         }
         self.content.append(&grid);
     }
 
     /// Headless screenshot capture (`GDK_BACKEND=broadway`) for docs & visual tests.
-    pub fn shoot(self: &Rc<Self>, out: String, tab: Tab, app: gtk::Application) {
+    /// `saved` is set once the picture is on disk.
+    pub fn shoot(
+        self: &Rc<Self>,
+        out: String,
+        tab: Tab,
+        app: gtk::Application,
+        saved: Rc<Cell<bool>>,
+    ) {
         self.shooting.set(true);
         if tab == Tab::Calendar {
             self.selected_month.set(12);
@@ -1103,7 +1221,10 @@ impl Drawer {
                     {
                         let tex = renderer.render_texture(&node, None);
                         match tex.save_to_png(&out) {
-                            Ok(()) => println!("{out} {wd}x{ht}"),
+                            Ok(()) => {
+                                saved.set(true);
+                                println!("{out} {wd}x{ht}");
+                            }
                             Err(e) => eprintln!("daypress-board: {e}"),
                         }
                         app.quit();

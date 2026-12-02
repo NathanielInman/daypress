@@ -4,18 +4,31 @@ use daypress_core::config::Config;
 use daypress_core::paths;
 use daypress_core::waybar::{self, BarTheme};
 use gtk::gdk::Display;
+use std::cell::OnceCell;
 
 pub const STYLE_CSS: &str = include_str!("style.css");
 
+/// The bar's background at the drawer's own opacity: bars float on a
+/// transparent surface, a panel of text can't.
 fn solid_panel_bg(color: &str) -> String {
     let trimmed = color.trim();
-    if let Some(inner) = trimmed.strip_prefix("rgba(").and_then(|s| s.strip_suffix(')')) {
+    let args = |f: &str| trimmed.strip_prefix(f).and_then(|s| s.strip_suffix(')'));
+    if let Some(inner) = args("rgba(") {
         let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
         if parts.len() >= 3 {
             return format!("rgba({}, {}, {}, 0.96)", parts[0], parts[1], parts[2]);
         }
     }
+    if let Some((base, _)) = args("alpha(").and_then(|s| s.rsplit_once(',')) {
+        return format!("alpha({}, 0.96)", base.trim());
+    }
     trimmed.to_string()
+}
+
+/// A `font-family` value: lists as written, a bare family name quoted.
+fn font_value(raw: &str) -> String {
+    let clean: String = raw.chars().filter(|c| !"{};\\".contains(*c)).collect();
+    if clean.contains([',', '"', '\'']) { clean } else { format!("\"{}\"", clean.trim()) }
 }
 
 fn waybar_overrides(theme: &BarTheme, cfg: &Config) -> String {
@@ -47,46 +60,84 @@ fn waybar_overrides(theme: &BarTheme, cfg: &Config) -> String {
     if let Some(f) = font
         && !f.is_empty()
     {
-        lines.push(format!("window.daypress, window.daypress * {{ font-family: {f}; }}"));
+        lines.push(format!(
+            "window.daypress, window.daypress * {{ font-family: {}; }}\n\
+             window.daypress .species-latin {{ font-family: serif; }}",
+            font_value(f)
+        ));
     }
     lines.join("\n")
 }
 
-/// Install the built-in stylesheet plus Waybar and user overrides on the default display.
-pub fn apply(cfg: &Config) {
-    let Some(display) = Display::default() else { return };
+/// The three stylesheets, created once and reloaded in place: a provider that
+/// is added again on every restyle would keep its old rules forever.
+struct Providers {
+    waybar: gtk::CssProvider,
+    user: gtk::CssProvider,
+}
 
-    let base = gtk::CssProvider::new();
-    base.load_from_string(STYLE_CSS);
-    gtk::style_context_add_provider_for_display(
-        &display,
-        &base,
-        gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-    );
-
-    if cfg.theme_sync.from == "waybar"
-        && let Some(wb) = waybar::load_theme()
-    {
-        let css = waybar_overrides(&wb, cfg);
-        if !css.is_empty() {
+impl Providers {
+    fn install(display: &Display) -> Self {
+        let add = |priority: u32| {
             let p = gtk::CssProvider::new();
-            p.load_from_string(&css);
-            gtk::style_context_add_provider_for_display(
-                &display,
-                &p,
-                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
-            );
+            gtk::style_context_add_provider_for_display(display, &p, priority);
+            p
+        };
+        add(gtk::STYLE_PROVIDER_PRIORITY_APPLICATION).load_from_string(STYLE_CSS);
+        Self {
+            waybar: add(gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1),
+            user: add(gtk::STYLE_PROVIDER_PRIORITY_USER),
         }
     }
+}
 
-    let user_style = paths::style_file();
-    if let Ok(raw) = std::fs::read_to_string(&user_style) {
-        let p = gtk::CssProvider::new();
-        p.load_from_string(&raw);
-        gtk::style_context_add_provider_for_display(
-            &display,
-            &p,
-            gtk::STYLE_PROVIDER_PRIORITY_USER,
+thread_local! {
+    static PROVIDERS: OnceCell<Providers> = const { OnceCell::new() };
+}
+
+/// Load (or reload) the Waybar and user styles over the built-in stylesheet.
+pub fn apply(cfg: &Config) {
+    let Some(display) = Display::default() else { return };
+    let waybar_css = (cfg.theme_sync.from == "waybar")
+        .then(waybar::load_theme)
+        .flatten()
+        .map(|wb| waybar_overrides(&wb, cfg))
+        .unwrap_or_default();
+    let user_css = std::fs::read_to_string(paths::style_file()).unwrap_or_default();
+    PROVIDERS.with(|p| {
+        let p = p.get_or_init(|| Providers::install(&display));
+        p.waybar.load_from_string(&waybar_css);
+        p.user.load_from_string(&user_css);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_floating_bar_still_gives_a_solid_panel() {
+        assert_eq!(solid_panel_bg("rgba(40, 42, 46, 0)"), "rgba(40, 42, 46, 0.96)");
+        assert_eq!(solid_panel_bg("alpha(#282a2e, 0.1)"), "alpha(#282a2e, 0.96)");
+        assert_eq!(solid_panel_bg("#282a2e"), "#282a2e");
+    }
+
+    #[test]
+    fn overrides_never_name_a_color_the_board_lacks() {
+        let wb = waybar::parse_style(
+            "@define-color nord0 #2e3440; @define-color bar @nord0; @define-color red @gone;\n\
+             * { font-family: PragmataPro Liga; } window#waybar { background: @bar; }",
         );
+        let css = waybar_overrides(&wb, &Config::default());
+        assert!(css.contains("@define-color dp_panel #2e3440;"), "{css}");
+        assert!(css.contains("font-family: \"PragmataPro Liga\";"), "{css}");
+        assert!(!css.contains("@nord0") && !css.contains("dp_bad"), "{css}");
+    }
+
+    #[test]
+    fn fonts_are_quoted_unless_they_are_a_list() {
+        assert_eq!(font_value("Fira Code"), "\"Fira Code\"");
+        assert_eq!(font_value("Fira Code, monospace"), "Fira Code, monospace");
+        assert_eq!(font_value("x; } * { color: red"), "\"x  *  color: red\"");
     }
 }
