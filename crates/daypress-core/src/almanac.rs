@@ -2,8 +2,10 @@
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+
+use crate::oklch::parse_hex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -219,6 +221,48 @@ pub struct Plate {
     pub colors: Vec<PlateColor>,
 }
 
+/// Whether `raw` is a real `MM-DD` day (`02-29` included).
+pub fn is_mm_dd(raw: &str) -> bool {
+    raw.len() == 5 && chrono::NaiveDate::parse_from_str(&format!("2024-{raw}"), "%Y-%m-%d").is_ok()
+}
+
+fn is_token(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        && !raw.starts_with('-')
+}
+
+impl Plate {
+    /// The plate's fixed day when it falls in `month`.
+    pub fn slot_in(&self, month: u32) -> Option<&str> {
+        self.day_slot.as_deref().filter(|s| s.starts_with(&format!("{month:02}-")))
+    }
+
+    /// Ids name files and flow into command lines, and slots and colors are
+    /// substituted into SVG text, so nothing unexpected gets past loading.
+    fn validate(&self) -> Result<()> {
+        if !is_token(&self.id) {
+            bail!("plate id {:?} must be letters, digits, `-` or `_`", self.id);
+        }
+        if let Some(m) = self.months.iter().find(|m| !(1..=12).contains(*m)) {
+            bail!("plate `{}` lists month {m}", self.id);
+        }
+        if let Some(slot) = &self.day_slot
+            && !is_mm_dd(slot)
+        {
+            bail!("plate `{}` has day_slot {slot:?}, expected MM-DD", self.id);
+        }
+        parse_hex(&self.bg_hex).with_context(|| format!("plate `{}` bg_hex", self.id))?;
+        for c in &self.colors {
+            if !is_token(&c.slot) {
+                bail!("plate `{}` has color slot {:?}", self.id, c.slot);
+            }
+            parse_hex(&c.hex).with_context(|| format!("plate `{}` {}", self.id, c.slot))?;
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct AlmanacFile {
     #[serde(default)]
@@ -241,7 +285,14 @@ impl Almanac {
         let parsed: AlmanacFile =
             toml::from_str(&raw).with_context(|| format!("parsing {}", manifest_path.display()))?;
         let mut by_id = HashMap::with_capacity(parsed.plate.len());
+        let mut slots = HashSet::new();
         for (idx, plate) in parsed.plate.iter().enumerate() {
+            plate.validate().with_context(|| format!("in {}", manifest_path.display()))?;
+            if let Some(slot) = &plate.day_slot
+                && !slots.insert(slot.clone())
+            {
+                bail!("two plates claim day_slot {slot} in {}", manifest_path.display());
+            }
             let svg_path = dir.join(format!("{}.svg", plate.id));
             if !svg_path.is_file() {
                 bail!("missing SVG for plate `{}` at {}", plate.id, svg_path.display());
@@ -266,11 +317,14 @@ impl Almanac {
         std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))
     }
 
-    /// Plates curated for `month`, sorted by `day_slot` then `number`.
+    /// Plates curated for `month`: its fixed days in order, then the rest by `number`.
     pub fn for_month(&self, month: u32) -> Vec<&Plate> {
         let mut out: Vec<&Plate> =
             self.plates.iter().filter(|p| p.months.contains(&month)).collect();
-        out.sort_by(|a, b| a.day_slot.cmp(&b.day_slot).then_with(|| a.number.cmp(&b.number)));
+        out.sort_by_key(|p| {
+            let slot = p.slot_in(month);
+            (slot.is_none(), slot.map(str::to_string), p.number)
+        });
         out
     }
 
@@ -280,40 +334,112 @@ impl Almanac {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod testing {
     use super::*;
+    use crate::fsutil::TestDir;
+
+    pub(crate) fn plate(id: &str, number: u32, cat: Category, slot: Option<&str>) -> Plate {
+        Plate {
+            id: id.into(),
+            number,
+            latin: format!("Species {id}"),
+            common: id.into(),
+            family: "Testaceae".into(),
+            category: cat,
+            months: vec![12],
+            day_slot: slot.map(str::to_string),
+            tags: vec![],
+            id_key: "key".into(),
+            note: "note".into(),
+            bg_hex: "#1d222b".into(),
+            colors: vec![PlateColor { slot: "c0".into(), hex: "#487a42".into() }],
+        }
+    }
+
+    #[derive(Serialize)]
+    struct Out<'a> {
+        plate: &'a [Plate],
+    }
+
+    pub(crate) fn write(dir: &TestDir, plates: &[Plate]) {
+        for p in plates {
+            std::fs::write(dir.0.join(format!("{}.svg", p.id)), "<svg/>").unwrap();
+        }
+        let raw = toml::to_string(&Out { plate: plates }).unwrap();
+        std::fs::write(dir.0.join("almanac.toml"), raw).unwrap();
+    }
+
+    pub(crate) fn load(plates: &[Plate]) -> (TestDir, Almanac) {
+        let dir = TestDir::new("almanac");
+        write(&dir, plates);
+        let alm = Almanac::load(&dir.0).unwrap();
+        (dir, alm)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::{load, plate, write};
+    use super::*;
+    use crate::fsutil::TestDir;
 
     #[test]
-    fn loads_almanac_and_rejects_missing_svg() {
-        let dir = std::env::temp_dir().join("daypress_almanac_unit_test");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("test-fern.svg"), "<svg/>").unwrap();
-        std::fs::write(
-            dir.join("almanac.toml"),
-            r##"
-[[plate]]
-id = "test-fern"
-number = 1
-latin = "Polystichum acrostichoides"
-common = "Christmas Fern"
-family = "Dryopteridaceae"
-category = "fern"
-months = [12, 1]
-day_slot = "12-03"
-tags = ["fern", "winter"]
-id_key = "Evergreen auriculate pinnae"
-note = "Hold green foliage through freezing woods."
-bg_hex = "#1d222b"
-colors = [{ slot = "c0", hex = "#487a42" }]
-"##,
-        )
-        .unwrap();
+    fn loads_and_orders_a_month() {
+        let mut other = plate("z", 1, Category::Leaf, Some("11-02"));
+        other.months = vec![11, 12];
+        let (_dir, alm) = load(&[
+            other,
+            plate("b", 3, Category::Fern, Some("12-04")),
+            plate("a", 9, Category::Fern, Some("12-03")),
+        ]);
+        assert_eq!(alm.for_slot("12-03").unwrap().id, "a");
+        let ids: Vec<&str> = alm.for_month(12).iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(ids, ["a", "b", "z"], "a slot in another month is only pool here");
+    }
 
+    #[test]
+    fn rejects_a_missing_svg() {
+        let dir = TestDir::new("almanac-missing");
+        write(&dir, &[plate("a", 1, Category::Fern, None)]);
+        std::fs::remove_file(dir.0.join("a.svg")).unwrap();
+        let err = Almanac::load(&dir.0).unwrap_err().to_string();
+        assert!(err.contains("missing SVG"), "{err}");
+    }
+
+    #[test]
+    fn rejects_entries_that_would_break_later() {
+        let ok = plate("a", 1, Category::Fern, Some("12-01"));
+        let bad = [
+            Plate { id: "../x".into(), ..ok.clone() },
+            Plate { id: "--reason".into(), ..ok.clone() },
+            Plate { months: vec![13], ..ok.clone() },
+            Plate { day_slot: Some("13-99".into()), ..ok.clone() },
+            Plate { bg_hex: "red\"/>".into(), ..ok.clone() },
+        ];
+        for p in bad {
+            assert!(p.validate().is_err(), "{p:?}");
+        }
+        let dir = TestDir::new("almanac-dup");
+        write(&dir, &[ok.clone(), Plate { id: "b".into(), ..ok }]);
+        assert!(Almanac::load(&dir.0).unwrap_err().to_string().contains("12-01"));
+    }
+
+    #[test]
+    fn shipped_plates_load_and_cover_december() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plates");
         let alm = Almanac::load(&dir).unwrap();
-        assert_eq!(alm.plates.len(), 1);
-        assert_eq!(alm.for_slot("12-03").unwrap().id, "test-fern");
-        assert_eq!(alm.for_month(12).len(), 1);
-        let _ = std::fs::remove_dir_all(&dir);
+        for day in 1..=31 {
+            assert!(alm.for_slot(&format!("12-{day:02}")).is_some(), "12-{day:02} is empty");
+        }
+    }
+
+    #[test]
+    fn month_days_are_real_dates() {
+        for ok in ["01-01", "02-29", "12-31"] {
+            assert!(is_mm_dd(ok), "{ok}");
+        }
+        for bad in ["13-99", "12-5", "02-30", "1225", "", "-1-01"] {
+            assert!(!is_mm_dd(bad), "{bad}");
+        }
     }
 }
