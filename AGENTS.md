@@ -35,7 +35,7 @@ Set all of these to test without touching the live desktop setup:
 
 ## Release
 
-Set `version` in `Cargo.toml`, run `cargo update --workspace`, commit as `chore(release): X.Y.Z`, then push a `vX.Y.Z` tag. `release.yml` calls bar-anchor's shared release workflow, which builds and publishes it with the plates in each archive. CI and the release build gtk4-layer-shell with bar-anchor's `gtk4-layer-shell` action.
+Set `version` in `Cargo.toml`, run `cargo update --workspace`, write the release notes in `docs/releases/X.Y.Z.md` (plain words, what a user notices), commit as `chore(release): X.Y.Z`, then push a `vX.Y.Z` tag. `release.yml` calls bar-anchor's shared release workflow, which builds and publishes it with the plates in each archive. CI and the release build gtk4-layer-shell with bar-anchor's `gtk4-layer-shell` action.
 
 ## Local install
 
