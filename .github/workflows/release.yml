@@ -12,7 +12,7 @@ jobs:
   # the Cargo version, builds both Linux targets, packs the binaries with the
   # plates, README and LICENSE, and publishes with SHA256SUMS.
   release:
-    uses: NathanielInman/bar-anchor/.github/workflows/release.yml@v0.4.0
+    uses: NathanielInman/bar-anchor/.github/workflows/release.yml@v0.4.1
     permissions:
       contents: write
     with:
