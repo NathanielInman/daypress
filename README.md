@@ -44,9 +44,9 @@ Clicking the leaf lamp (`󰌪`) in Waybar opens the GTK4 Layer-Shell drawer anch
 
 The workspace has three crates:
 
-- **`crates/daypress-core`**: configuration (`config.toml`), XDG paths, 12-month botanical calendar (`Conifer`, `Fern`, `Fungi`, `Cactus`, `Berry`, `Leaf`), atomic JSON rotation state, OKLCH palette grader, `resvg` PNG/RGBA compositor, native de-matting SVG vector tracer (`trace.rs`), Waybar JSON formatter, and Waybar CSS/JSONC reader.
+- **`crates/daypress-core`**: configuration (`config.toml`), XDG paths, 12-month botanical calendar (`Conifer`, `Fern`, `Fungi`, `Cactus`, `Berry`, `Leaf`), atomic JSON rotation state, OKLCH palette grader, `resvg` PNG/RGBA compositor, native de-matting SVG vector tracer (`trace.rs`), Waybar JSON formatter, and Waybar JSONC reader (where the bar and the lamp are).
 - **`crates/daypress`**: fast CLI (`apply`, `next`, `pin`, `ban`, `unban`, `pick`, `unpick`, `bias`, `theme`, `card`, `render`, `trace`, `status`, `list`, `calendar`, `stock-check`, `doctor`, `bar`, `toggle`, `show`).
-- **`crates/daypress-board`**: optional GTK4 + `gtk4-layer-shell` Wayland drawer inheriting Waybar colors and font automatically from `~/.config/waybar/style.css`, with headless Broadway screenshot support (with `gtk4-broadwayd :5` running: `GDK_BACKEND=broadway BROADWAY_DISPLAY=:5 daypress-board --shot out.png`).
+- **`crates/daypress-board`**: optional GTK4 + `gtk4-layer-shell` Wayland drawer in the look every drawer in the suite shares (bar-anchor's palette and base stylesheet), with headless Broadway screenshot support (with `gtk4-broadwayd :5` running: `GDK_BACKEND=broadway BROADWAY_DISPLAY=:5 daypress-board --shot out.png`).
 
 ---
 
@@ -169,7 +169,14 @@ apply_cmd = "awww img {path} --transition-type fade --transition-duration 2"
 
 `apply_cmd` runs through `sh` and is stopped after 60 seconds. Every command that changes the desktop waits for the one before it, and a plate is only recorded as shown once `apply_cmd` succeeds.
 
-Drop custom GTK4 rules into `~/.config/daypress/style.css` if you want to override colors beyond automatic Waybar inheritance.
+The drawer has the same colors as every other drawer in the suite (bar-anchor's palette), whatever Waybar's theme is. To set its font:
+
+```toml
+[theme_sync]
+font = "Iosevka"
+```
+
+GTK4 CSS in `~/.config/bar-anchor/style.css` restyles every drawer at once (redefine an `@define-color ba_*` token to recolor them all), and `~/.config/daypress/style.css` this one alone. Both load when the drawer starts.
 
 ## License
 

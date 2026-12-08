@@ -6,7 +6,6 @@ use bar_anchor::{Anchor, drawers};
 use daypress_core::config::Config;
 use daypress_core::fsutil::FileLock;
 use daypress_core::paths;
-use daypress_core::waybar;
 use gtk::gio;
 use gtk::prelude::*;
 use serde::Deserialize;
@@ -137,8 +136,6 @@ fn start_watches(tx: Sender<Msg>) {
         (paths::state_file(), false),
         (paths::resolve_plates_dir(&load_config()).join("almanac.toml"), false),
         (paths::config_file(), true),
-        (paths::style_file(), true),
-        (waybar::style_path(), true),
     ];
     std::thread::spawn(move || {
         let mut prev: Vec<Option<SystemTime>> =
@@ -210,9 +207,6 @@ pub fn run() -> i32 {
     let shot_saved = saved.clone();
 
     app.connect_activate(move |app| {
-        let cfg = load_config();
-        crate::theme::apply(&cfg);
-
         let drawer = Board::new(app, tx.clone(), is_shot);
         if let Some((out, tab)) = &shot {
             drawer.shoot(out.clone(), *tab, app.clone(), shot_saved.clone());

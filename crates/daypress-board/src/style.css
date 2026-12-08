@@ -1,158 +1,51 @@
-@define-color dp_panel rgba(40, 42, 46, 0.96);
-@define-color dp_well rgba(26, 28, 34, 0.78);
-@define-color dp_border alpha(#d8dee9, 0.14);
-@define-color dp_fg #eceff4;
-@define-color dp_dim #9aa5b9;
-@define-color dp_tile rgba(59, 66, 82, 0.42);
-@define-color dp_tile_border alpha(#d8dee9, 0.09);
-@define-color dp_tile_hover rgba(76, 86, 106, 0.65);
-@define-color dp_accent #88c0d0;
-@define-color dp_ok #a3be8c;
-@define-color dp_held #ebcb8b;
-@define-color dp_bad #bf616a;
-
-window.daypress {
-    background-color: transparent;
-}
+/* Daypress's own widgets. The panel, header, tabs, notice, footer, tiles,
+   badges, wells and section labels come from bar-anchor's shared look, and
+   every color here is one of its @ba_ tokens. Override anything in
+   ~/.config/bar-anchor/style.css (every drawer) or ~/.config/daypress/style.css. */
 
 /* The desktop's GTK theme paints buttons with images and shadows of its own,
-   which would cover the colors below. */
+   which would cover the colors below. A selected tile keeps the ring the
+   shared look gives it. */
 .panel button {
     background-image: none;
-    box-shadow: none;
     text-shadow: none;
     outline-offset: -2px;
     min-width: 0;
     min-height: 0;
-    color: @dp_fg;
+}
+
+.panel button:not(.selected) {
+    box-shadow: none;
 }
 
 .panel button:disabled {
     opacity: 0.5;
 }
 
-.panel {
-    background-color: @dp_panel;
-    color: @dp_fg;
-    border: 1px solid @dp_border;
-    border-radius: 14px;
-    padding: 14px 16px 12px 16px;
-}
-
-.lamp {
-    font-size: 20px;
-    padding: 4px 8px;
-    border-radius: 8px;
-    background-color: @dp_well;
-    color: @dp_ok;
-}
-
-.lamp.pinned {
-    color: @dp_held;
-}
-
-.lamp.low {
-    color: @dp_held;
-}
-
-.lamp.error {
-    color: @dp_bad;
-}
-
-.brand {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 1.6px;
-    color: @dp_accent;
-}
-
-.sub {
-    font-size: 12px;
-    color: @dp_dim;
-}
-
-.chip {
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.7px;
-    padding: 3px 8px;
-    border-radius: 999px;
-    background-color: alpha(@dp_ok, 0.16);
-    color: @dp_ok;
-}
-
-.chip.pinned {
-    background-color: alpha(@dp_held, 0.16);
-    color: @dp_held;
-}
-
-.chip.low {
-    background-color: alpha(@dp_held, 0.16);
-    color: @dp_held;
-}
-
-.chip.error {
-    background-color: alpha(@dp_bad, 0.16);
-    color: @dp_bad;
-}
-
-.notice {
-    font-size: 11px;
-    padding: 6px 10px;
-    border-radius: 8px;
-    background-color: alpha(@dp_accent, 0.14);
-    color: @dp_fg;
-}
-
-.notice.bad {
-    background-color: alpha(@dp_bad, 0.18);
-    color: @dp_bad;
-}
-
-.panel .tabs button {
-    background-color: @dp_well;
-    color: @dp_dim;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    padding: 5px 8px;
-    font-size: 12px;
-    font-weight: 600;
-}
-
-.panel .tabs button:hover {
-    color: @dp_fg;
-    background-color: @dp_tile_hover;
-}
-
-.panel .tabs button.active {
-    background-color: alpha(@dp_accent, 0.18);
-    color: @dp_fg;
-    border-color: alpha(@dp_accent, 0.45);
-}
-
-.card.bad {
-    border-color: alpha(@dp_bad, 0.6);
-}
-
-.card.bad .key-tag,
-.flag-note {
-    color: @dp_bad;
-}
-
-.flag-note {
-    font-size: 11px;
-}
-
 .card {
-    background-color: @dp_well;
-    border: 1px solid @dp_tile_border;
-    border-radius: 10px;
+    background-color: @ba_tile;
+    border: 1px solid alpha(@ba_border, 0.6);
+    border-radius: 11px;
     padding: 10px 12px;
 }
 
+.card.stop {
+    border-color: alpha(@ba_stop, 0.55);
+    background-color: mix(@ba_tile, @ba_stop, 0.10);
+}
+
+.card.stop .key-tag,
+.flag-note {
+    color: @ba_stop;
+}
+
+.flag-note {
+    font-size: 11px;
+}
+
 .preview-frame {
-    background-color: #161a21;
-    border: 1px solid @dp_border;
+    background-color: @ba_well;
+    border: 1px solid @ba_border;
     border-radius: 10px;
     padding: 2px;
 }
@@ -162,147 +55,84 @@ window.daypress {
     font-style: italic;
     font-size: 16px;
     font-weight: 700;
-    color: @dp_fg;
+    color: @ba_bright;
 }
 
 .species-common {
     font-size: 12px;
     font-weight: 600;
-    color: @dp_ok;
+    color: @ba_go;
 }
 
 .species-meta {
     font-size: 11px;
-    color: @dp_dim;
+    color: @ba_dim;
 }
 
 .key-tag {
     font-size: 10px;
     font-weight: 700;
-    color: @dp_accent;
+    color: @ba_accent;
 }
 
-.cat-badge {
-    font-size: 10px;
-    font-weight: 700;
-    padding: 2px 7px;
-    border-radius: 999px;
-    background-color: @dp_tile;
-    border: 1px solid @dp_tile_border;
-    color: @dp_fg;
+/* The action rows use the shared `.actions` buttons; a destructive one is
+   only colored, not filled. */
+.actions button.stop {
+    color: @ba_stop;
 }
 
-.panel button.action {
-    background-color: @dp_tile;
-    color: @dp_fg;
-    border: 1px solid @dp_tile_border;
-    border-radius: 8px;
-    padding: 6px 6px;
-    font-size: 11px;
-    font-weight: 600;
-}
-
-.panel button.action:hover {
-    background-color: @dp_tile_hover;
-    border-color: alpha(@dp_accent, 0.45);
-}
-
-.panel button.action.active {
-    background-color: alpha(@dp_accent, 0.22);
-    border-color: @dp_accent;
-    color: @dp_fg;
-}
-
-.panel button.action.danger {
-    color: @dp_bad;
-}
-
-.panel button.action.danger:hover {
-    background-color: alpha(@dp_bad, 0.2);
-    border-color: @dp_bad;
+.actions button.stop:hover {
+    border-color: @ba_stop;
 }
 
 .panel button.pill {
-    background-color: @dp_tile;
-    color: @dp_dim;
-    border: 1px solid @dp_tile_border;
+    background-color: @ba_tile;
+    color: @ba_dim;
+    border: 1px solid transparent;
     border-radius: 999px;
     padding: 3px 6px;
-    min-width: 0;
-    min-height: 0;
     font-size: 11px;
     font-weight: 600;
 }
 
 .panel button.pill:hover {
-    background-color: @dp_tile_hover;
-    color: @dp_fg;
+    background-color: @ba_tile_hover;
+    color: @ba_fg;
 }
 
 .panel button.pill.active {
-    background-color: alpha(@dp_accent, 0.22);
-    border-color: @dp_accent;
-    color: @dp_fg;
+    background-color: @ba_tile_hover;
+    border-color: @ba_accent;
+    color: @ba_fg;
 }
 
+/* Month, day and plate tiles are shared `.tile`s, smaller. */
 .panel button.month-tile {
-    background-color: @dp_well;
-    border: 1px solid @dp_tile_border;
     border-radius: 8px;
     padding: 3px 5px;
-    min-height: 0;
-}
-
-.panel button.month-tile:hover {
-    background-color: @dp_tile_hover;
-}
-
-.panel button.month-tile.active {
-    background-color: alpha(@dp_accent, 0.16);
-    border-color: @dp_accent;
 }
 
 .month-short {
     font-size: 11px;
     font-weight: 700;
-    color: @dp_fg;
+    color: @ba_fg;
 }
 
 .month-count {
     font-size: 10px;
-    color: @dp_dim;
+    color: @ba_dim;
 }
 
 .cal-head {
     font-size: 10px;
     font-weight: 700;
-    color: @dp_dim;
+    color: @ba_dim;
 }
 
 .panel button.day-tile {
-    background-color: @dp_well;
-    border: 1px solid @dp_tile_border;
     border-radius: 6px;
-    padding: 2px 2px;
-    min-width: 0;
+    padding: 2px;
     min-height: 24px;
-}
-
-.panel button.day-tile:hover {
-    background-color: @dp_tile_hover;
-}
-
-.panel button.day-tile.selected {
-    background-color: alpha(@dp_accent, 0.18);
-    border-color: @dp_accent;
-}
-
-.panel button.day-tile.today {
-    border-color: @dp_ok;
-}
-
-.panel button.day-tile.flagged {
-    border-color: alpha(@dp_bad, 0.55);
 }
 
 .panel button.day-tile.empty-day {
@@ -312,75 +142,67 @@ window.daypress {
 .day-num {
     font-size: 11px;
     font-weight: 600;
-    color: @dp_fg;
+    color: @ba_fg;
+}
+
+.cat-dot {
+    font-size: 11px;
 }
 
 .bias-row {
-    background-color: @dp_well;
-    border: 1px solid @dp_tile_border;
-    border-radius: 8px;
     padding: 5px 6px;
 }
 
 .panel button.bias-seg {
-    background-color: @dp_tile;
-    color: @dp_dim;
+    background-color: @ba_tile;
+    color: @ba_dim;
     border: 1px solid transparent;
     border-radius: 5px;
     padding: 2px 5px;
     font-size: 10px;
     font-weight: 700;
-    min-width: 0;
-    min-height: 0;
 }
 
 .panel button.bias-seg:hover {
-    color: @dp_fg;
+    color: @ba_fg;
 }
 
 .panel button.bias-seg.active {
-    background-color: alpha(@dp_accent, 0.24);
-    border-color: @dp_accent;
-    color: @dp_fg;
+    background-color: @ba_tile_hover;
+    border-color: @ba_accent;
+    color: @ba_fg;
 }
 
 .panel button.plate-card {
-    background-color: @dp_well;
-    border: 1px solid @dp_tile_border;
     border-radius: 9px;
     padding: 6px;
 }
 
-.panel button.plate-card:hover {
-    background-color: @dp_tile_hover;
-    border-color: alpha(@dp_accent, 0.45);
-}
-
-.panel button.plate-card.current {
-    border-color: @dp_ok;
-}
-
-.panel button.plate-card.flagged {
-    border-color: alpha(@dp_bad, 0.55);
-}
-
-.section-label {
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.8px;
-    color: @dp_dim;
-}
-
-.foot {
-    font-size: 10px;
-    color: @dp_dim;
-    padding-top: 2px;
-}
-
-.dim {
-    color: @dp_dim;
-}
-
 .small {
     font-size: 11px;
+}
+
+/* Each category's color, for its icon and its dot on a calendar day. */
+.cat-conifer {
+    color: @ba_frost;
+}
+
+.cat-fern {
+    color: @ba_go;
+}
+
+.cat-fungi {
+    color: @ba_caution;
+}
+
+.cat-cactus {
+    color: #8fbcbb;
+}
+
+.cat-berry {
+    color: #d08770;
+}
+
+.cat-leaf {
+    color: @ba_violet;
 }

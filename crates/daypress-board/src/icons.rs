@@ -1,17 +1,12 @@
-//! Vector botanical category silhouettes drawn directly with Cairo.
+//! Vector botanical category silhouettes drawn directly with Cairo, in the
+//! color the stylesheet gives each category.
 
 use daypress_core::almanac::Category;
 use gtk::prelude::*;
 
-fn parse_rgb(hex: &str) -> (f64, f64, f64) {
-    let s = hex.trim_start_matches('#');
-    if s.len() != 6 {
-        return (0.53, 0.75, 0.82);
-    }
-    let r = u8::from_str_radix(&s[0..2], 16).unwrap_or(136) as f64 / 255.0;
-    let g = u8::from_str_radix(&s[2..4], 16).unwrap_or(192) as f64 / 255.0;
-    let b = u8::from_str_radix(&s[4..6], 16).unwrap_or(208) as f64 / 255.0;
-    (r, g, b)
+/// The CSS class that colors a category (`cat-fern`).
+pub fn category_class(cat: Category) -> String {
+    format!("cat-{}", cat.slug())
 }
 
 /// Draw a clean miniature botanical silhouette on a `DrawingArea` at `size` px square.
@@ -20,7 +15,8 @@ pub fn category_icon(cat: Category, size: i32) -> gtk::DrawingArea {
     area.set_content_width(size);
     area.set_content_height(size);
     area.set_tooltip_text(Some(cat.label()));
-    area.set_draw_func(move |_, cr, w, h| {
+    area.add_css_class(&category_class(cat));
+    area.set_draw_func(move |area, cr, w, h| {
         let side = (w.min(h) as f64).max(1.0);
         let dx = (w as f64 - side) * 0.5;
         let dy = (h as f64 - side) * 0.5;
@@ -28,7 +24,8 @@ pub fn category_icon(cat: Category, size: i32) -> gtk::DrawingArea {
         cr.translate(dx, dy);
         cr.scale(side / 16.0, side / 16.0);
 
-        let (r, g, b) = parse_rgb(cat.nord_hex());
+        let c = area.color();
+        let (r, g, b) = (c.red() as f64, c.green() as f64, c.blue() as f64);
         cr.set_source_rgb(r, g, b);
         cr.set_line_width(1.3);
         cr.set_line_cap(gtk::cairo::LineCap::Round);

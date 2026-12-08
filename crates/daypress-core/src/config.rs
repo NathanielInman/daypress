@@ -27,19 +27,14 @@ impl Default for BarConfig {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// The drawer's look. Its colors are bar-anchor's, shared by every drawer;
+/// the keys `from` and `accent` that once followed Waybar's are ignored
+/// (unknown keys are skipped).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ThemeSyncConfig {
-    /// `"waybar"` reads palette + font from `~/.config/waybar/style.css`; `"none"` keeps built-in CSS.
-    pub from: String,
+    /// The drawer's font family; unset keeps the shared look's.
     pub font: Option<String>,
-    pub accent: Option<String>,
-}
-
-impl Default for ThemeSyncConfig {
-    fn default() -> Self {
-        Self { from: "waybar".to_string(), font: None, accent: None }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -142,5 +137,18 @@ mod tests {
         assert!(!cfg.show_card);
         assert_eq!(cfg.width, 2560);
         assert_eq!(cfg.bar.namespace, "waybar");
+    }
+
+    #[test]
+    fn keys_that_followed_waybar_still_load() {
+        let dir = crate::fsutil::TestDir::new("cfg-sync");
+        let tmp = dir.0.join("config.toml");
+        std::fs::write(
+            &tmp,
+            "[theme_sync]\nfrom = \"waybar\"\naccent = \"#88c0d0\"\nfont = \"Iosevka\"\n",
+        )
+        .unwrap();
+        let cfg = Config::load(&tmp).unwrap();
+        assert_eq!(cfg.theme_sync.font.as_deref(), Some("Iosevka"));
     }
 }

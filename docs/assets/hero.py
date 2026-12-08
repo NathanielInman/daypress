@@ -16,14 +16,17 @@ SERIF = "Georgia, 'Liberation Serif', 'DejaVu Serif', serif"
 SANS = "Inter, 'Liberation Sans', 'DejaVu Sans', sans-serif"
 
 BG0, BG1 = "#1d222b", "#141820"
-PANEL, PANEL_LINE = "#242830", "#3b4252"
-WELL, TILE, TILE_LINE = "#161a21", "#2b303a", "#3a4252"
-FG, DIM = "#eceff4", "#9aa5b9"
+# The drawer's colors are bar-anchor's palette, shared by every drawer.
+PANEL, PANEL_LINE = "#1e2024", "#41464e"
+WELL, TILE, TILE_LINE, TILE_HOVER = "#15171a", "#2a2d32", "#33373d", "#33373d"
+FG, DIM, NAME = "#c5c8c6", "#9ea6b2", "#eceeed"
 FROST, GO, AMBER, CORAL, PURPLE, TEAL, RED = (
-    "#88c0d0", "#a3be8c", "#ebcb8b", "#d08770", "#b48ead", "#8fbcbb", "#bf616a"
+    "#88c0d0", "#a3be8c", "#ebcb8b", "#d08770", "#b48ead", "#8fbcbb", "#ea858e"
 )
 PILL, PILL_LINE, PILL_ON = "#1c1f25", "#2d323b", "#2a303a"
+# The bar and the wallpaper's own card keep their colors.
 BRIGHT, BAR_FG, BAR_DIM = "#eceff4", "#d8dee9", "#616e88"
+BAR_PANEL, BAR_LINE = "#242830", "#3b4252"
 
 ALT = (
     "Daypress botanical vector wallpaper engine in Waybar: clicking the leaf "
@@ -265,7 +268,7 @@ def render_wallpaper_scene(plate_id, theme, x, y, w, h, with_card=True, with_mat
             )
         else:
             cbg, cstr, kcol, tcol, scol, lcol, ncol, bcol, fcol = (
-                "#2e3440", "#4c566a", FROST, FG, GO, FROST, AMBER, "#d8dee9", "#81a1c1"
+                "#2e3440", "#4c566a", FROST, BRIGHT, GO, FROST, AMBER, "#d8dee9", "#81a1c1"
             )
         id1, id2 = wrap_two_lines(plate["id_key"], 38)
         n1, n2 = wrap_two_lines(plate["note"], 42)
@@ -350,15 +353,15 @@ def g_cat(cat, cx, cy, size=12.0):
 
 
 def _card(o, y, h):
-    o.append(f'<rect x="{PAD}" y="{y}" width="{IW}" height="{h}" rx="10" fill="{WELL}" stroke="{TILE_LINE}"/>')
+    o.append(f'<rect x="{PAD}" y="{y}" width="{IW}" height="{h}" rx="11" fill="{TILE}" stroke="{TILE_LINE}"/>')
 
 
 def _button(o, spots, name, x, y, w, text, active=False, danger=False):
-    fill = "rgba(136,192,208,0.22)" if active else TILE
-    stroke = FROST if active else TILE_LINE
-    fg = RED if danger else FG
+    fill = "none"
+    stroke = FROST if active else PANEL_LINE
+    fg = RED if danger else (FROST if active else FG)
     o.append(f'<rect x="{x:.1f}" y="{y}" width="{w:.1f}" height="24" rx="7" fill="{fill}" stroke="{stroke}"/>')
-    o.append(tx(x + w / 2, y + 16, text, 11, fg, 600, "middle"))
+    o.append(tx(x + w / 2, y + 16, text, 11, fg, 400, "middle"))
     if name:
         spots[name] = (x, y, w, 24)
 
@@ -371,7 +374,7 @@ def _today(o, spots, y, plate_id, theme, pinned):
     plate = ALMANAC[plate_id]
     pw = IW
     ph = round(pw * 9.0 / 16.0)
-    o.append(f'<rect x="{PAD - 1}" y="{y - 1}" width="{pw + 2}" height="{ph + 2}" rx="9" fill="#12161d" stroke="{TILE_LINE}"/>')
+    o.append(f'<rect x="{PAD - 1}" y="{y - 1}" width="{pw + 2}" height="{ph + 2}" rx="9" fill="{WELL}" stroke="{PANEL_LINE}"/>')
     o.append(render_wallpaper_scene(plate_id, theme, PAD, y, pw, ph, with_card=True, with_matte=True))
     y += ph + 10
 
@@ -380,15 +383,15 @@ def _today(o, spots, y, plate_id, theme, pinned):
     card_h = 122 if (id2 or n2) else 108
     _card(o, y, card_h)
     mx = PAD + 12
-    o.append(f'<text x="{mx}" y="{y + 24}" font-family="{SERIF}" font-style="italic" font-size="16" font-weight="700" fill="{FG}">{esc(plate["latin"])}</text>')
+    o.append(f'<text x="{mx}" y="{y + 24}" font-family="{SERIF}" font-style="italic" font-size="16" font-weight="700" fill="{NAME}">{esc(plate["latin"])}</text>')
     o.append(tx(mx, y + 40, f'{plate["common"]} - {plate["family"]}', 11, GO, 600))
     cat = plate["category"]
     clbl = {"conifer": "Conifer", "fern": "Fern", "fungi": "Fungi", "cactus": "Cactus", "berry": "Berry", "leaf": "Leaf"}[cat]
     bw_c = 76 if cat == "conifer" else 68
     bx = PAD + IW - bw_c - 12
-    o.append(f'<rect x="{bx}" y="{y + 10}" width="{bw_c}" height="20" rx="10" fill="{TILE}" stroke="{TILE_LINE}"/>')
+    o.append(f'<rect x="{bx}" y="{y + 10}" width="{bw_c}" height="20" rx="5" fill="none" stroke="{PANEL_LINE}"/>')
     o.append(g_cat(cat, bx + 12, y + 20, 11))
-    o.append(tx(bx + 22, y + 23.5, clbl, 10.5, FG))
+    o.append(tx(bx + 22, y + 23.5, clbl, 10.5, DIM))
     o.append(tx(mx, y + 57, "IDENTIFICATION", 9.5, FROST, 700, attrs='letter-spacing="0.8"'))
     o.append(tx(mx, y + 71, id1, 10.5, DIM))
     ny = y + 89
@@ -408,7 +411,7 @@ def _today(o, spots, y, plate_id, theme, pinned):
     _button(o, spots, "today:flag", PAD + 3 * (bw + 6), y, bw, "Flag", danger=True)
     y += 32
 
-    o.append(tx(PAD, y + 9, "THEME PRESET", 9.5, DIM, 700, attrs='letter-spacing="0.8"'))
+    o.append(tx(PAD, y + 9, "THEME PRESET", 10, DIM, 400, attrs='letter-spacing="1.5"'))
     y += 16
     themes = [
         ("nord", "Nord"),
@@ -422,7 +425,7 @@ def _today(o, spots, y, plate_id, theme, pinned):
     for i, (slug, name) in enumerate(themes):
         tx0 = PAD + i * (tw + 4)
         on = slug == theme
-        o.append(f'<rect x="{tx0:.1f}" y="{y}" width="{tw:.1f}" height="21" rx="10.5" fill="{"rgba(136,192,208,0.22)" if on else TILE}" stroke="{FROST if on else TILE_LINE}"/>')
+        o.append(f'<rect x="{tx0:.1f}" y="{y}" width="{tw:.1f}" height="21" rx="10.5" fill="{TILE_HOVER if on else TILE}" stroke="{FROST if on else "none"}"/>')
         o.append(tx(tx0 + tw / 2, y + 14, name, 10, FG if on else DIM, 600, "middle"))
         if slug == "warm-paper":
             spots["today:theme:paper"] = (tx0, y, tw, 21)
@@ -454,14 +457,14 @@ def _calendar(o, spots, y):
         mx = PAD + col * (mw + 6)
         my = y + row * (mh + 5)
         active = idx == 11
-        o.append(f'<rect x="{mx:.1f}" y="{my:.1f}" width="{mw:.1f}" height="{mh}" rx="8" fill="{"rgba(136,192,208,0.16)" if active else WELL}" stroke="{FROST if active else TILE_LINE}"/>')
+        o.append(f'<rect x="{mx:.1f}" y="{my:.1f}" width="{mw:.1f}" height="{mh}" rx="8" fill="{TILE}" stroke="{FROST if active else "none"}"/>')
         o.append(tx(mx + 8, my + 14, mname, 11, FG, 700))
         o.append(tx(mx + mw - 8, my + 14, str(cnt), 10, DIM, 400, "end"))
         for ci, c in enumerate(cats):
             o.append(g_cat(c, mx + 14 + ci * 15, my + 29, 11.5))
     y += 3 * (mh + 5) + 6
 
-    o.append(tx(PAD, y + 10, "DECEMBER 2026 - Evergreens & Solstice", 10, DIM, 700, attrs='letter-spacing="0.7"'))
+    o.append(tx(PAD, y + 10, "DECEMBER 2026 - Evergreens & Solstice", 10, DIM, 400, attrs='letter-spacing="1.5"'))
     y += 17
     dw = (IW - 24) / 7
     for i, hd in enumerate(["S", "M", "T", "W", "T", "F", "S"]):
@@ -482,8 +485,8 @@ def _calendar(o, spots, y):
         dy = y + r * 28
         sel = day == 22
         today = day == 2
-        stroke = FROST if sel else (GO if today else TILE_LINE)
-        fill = "rgba(136,192,208,0.18)" if sel else WELL
+        stroke = FROST if sel else (GO if today else "none")
+        fill = TILE
         o.append(f'<rect x="{dx:.1f}" y="{dy:.1f}" width="{dw:.1f}" height="24" rx="6" fill="{fill}" stroke="{stroke}"/>')
         o.append(tx(dx + dw / 2, dy + 12, str(day), 10, FG, 600, "middle"))
         o.append(f'<circle cx="{dx + dw / 2:.1f}" cy="{dy + 19:.1f}" r="2.1" fill="{CAT_COLORS[day_cats[day - 1]]}"/>')
@@ -500,20 +503,20 @@ def _calendar(o, spots, y):
 
 
 def _catalog(o, spots, y):
-    o.append(tx(PAD, y + 9, "REPRESENTATION BIAS", 10, DIM, 700, attrs='letter-spacing="0.8"'))
+    o.append(tx(PAD, y + 9, "REPRESENTATION BIAS", 10, DIM, 400, attrs='letter-spacing="1.5"'))
     y += 16
     bw = (IW - 6) / 2
     cats = [("conifer", "Conifer"), ("fern", "Fern"), ("fungi", "Fungi"), ("cactus", "Cactus"), ("berry", "Berry"), ("leaf", "Leaf")]
     for idx, (slug, lbl) in enumerate(cats):
         bx = PAD + (idx % 2) * (bw + 6)
         by = y + (idx // 2) * 32
-        o.append(f'<rect x="{bx:.1f}" y="{by}" width="{bw:.1f}" height="27" rx="7" fill="{WELL}" stroke="{TILE_LINE}"/>')
+        o.append(f'<rect x="{bx:.1f}" y="{by}" width="{bw:.1f}" height="27" rx="8" fill="{WELL}" stroke="{TILE_LINE}"/>')
         o.append(g_cat(slug, bx + 12, by + 13.5, 11))
         o.append(tx(bx + 23, by + 17.5, lbl, 10.5, FG))
         for wi, wlbl in enumerate(["0x", "1x", "2x"]):
             sx = bx + bw - 82 + wi * 26
             on = wi == 1
-            o.append(f'<rect x="{sx:.1f}" y="{by + 4.5}" width="23" height="18" rx="5" fill="{"rgba(136,192,208,0.22)" if on else TILE}" stroke="{FROST if on else "none"}"/>')
+            o.append(f'<rect x="{sx:.1f}" y="{by + 4.5}" width="23" height="18" rx="5" fill="{TILE_HOVER if on else TILE}" stroke="{FROST if on else "none"}"/>')
             o.append(tx(sx + 11.5, by + 16.5, wlbl, 9.5, FG if on else DIM, 700, "middle"))
     y += 102
 
@@ -521,14 +524,14 @@ def _catalog(o, spots, y):
     for i, pill in enumerate(["All", "Conifer", "Fern", "Fungi", "Cactus"]):
         pw = len(pill) * 6.5 + 18
         on = i == 0
-        o.append(f'<rect x="{fx:.1f}" y="{y}" width="{pw:.1f}" height="20" rx="10" fill="{"rgba(136,192,208,0.2)" if on else TILE}" stroke="{FROST if on else TILE_LINE}"/>')
+        o.append(f'<rect x="{fx:.1f}" y="{y}" width="{pw:.1f}" height="20" rx="10" fill="{TILE_HOVER if on else TILE}" stroke="{FROST if on else "none"}"/>')
         o.append(tx(fx + pw / 2, y + 13.5, pill, 10.5, FG if on else DIM, 600, "middle"))
         fx += pw + 5
     y += 28
 
-    o.append(tx(PAD, y + 9, "PLATES (1-16 OF 33)", 10, DIM, 700, attrs='letter-spacing="0.8"'))
+    o.append(tx(PAD, y + 9, "PLATES (1-16 OF 33)", 10, DIM, 400, attrs='letter-spacing="1.5"'))
     for px, glyph, tint in [(PAD + IW - 46, "\u2039", DIM), (PAD + IW - 20, "\u203a", FG)]:
-        o.append(f'<rect x="{px:.1f}" y="{y - 4}" width="20" height="17" rx="8.5" fill="{TILE}" stroke="{TILE_LINE}"/>')
+        o.append(f'<rect x="{px:.1f}" y="{y - 4}" width="20" height="17" rx="8.5" fill="{TILE}" stroke="none"/>')
         o.append(tx(px + 10, y + 8.5, glyph, 11, tint, 600, "middle"))
     y += 16
     cw = (IW - 8) / 2
@@ -541,7 +544,7 @@ def _catalog(o, spots, y):
     for idx, (sp, lat, com, cat, cur) in enumerate(items):
         cx = PAD + (idx % 2) * (cw + 8)
         cy = y + (idx // 2) * 136
-        o.append(f'<rect x="{cx:.1f}" y="{cy}" width="{cw:.1f}" height="128" rx="9" fill="{WELL}" stroke="{GO if cur else TILE_LINE}"/>')
+        o.append(f'<rect x="{cx:.1f}" y="{cy}" width="{cw:.1f}" height="128" rx="9" fill="{TILE}" stroke="{GO if cur else "none"}"/>')
         o.append(render_wallpaper_scene(sp, "nord", cx + 6, cy + 6, cw - 12, 82, with_card=False, with_matte=True))
         o.append(tx(cx + 8, cy + 103, _fit(lat, 20), 10.5, GO, 600))
         o.append(g_cat(cat, cx + 14, cy + 117, 10.5))
@@ -559,7 +562,7 @@ def draw_drawer(tab, plate_id="amanita-muscaria", theme="nord", pinned=False):
         on = name == tab
         o.append(
             f'<rect x="{x:.1f}" y="{y}" width="{tw:.1f}" height="24" rx="8" '
-            f'fill="{"rgba(136,192,208,0.18)" if on else WELL}" stroke="{FROST if on else "none"}"/>'
+            f'fill="{TILE_HOVER if on else "none"}"/>'
         )
         o.append(tx(x + tw / 2, y + 16, name, 11.5, FG if on else DIM, 600, "middle"))
         spots[f"tab:{name.lower()}"] = (x, y, tw, 24)
@@ -579,8 +582,9 @@ def draw_drawer(tab, plate_id="amanita-muscaria", theme="nord", pinned=False):
         o.append("</g>")
         end = BODY_MAX
 
-    foot = end + 20
-    o.append(tx(PAD, foot, "1-3 tabs \u00b7 n next \u00b7 p pin \u00b7 f flag \u00b7 c card \u00b7 Esc", 10, DIM))
+    foot = end + 24
+    o.append(f'<line x1="{PAD}" y1="{foot - 15}" x2="{PAD + IW}" y2="{foot - 15}" stroke="{PANEL_LINE}"/>')
+    o.append(tx(PAD + 4, foot, "1-3 tabs \u00b7 n next \u00b7 p pin \u00b7 f flag \u00b7 c card \u00b7 Esc", 10.5, DIM))
     h = foot + 12
 
     plate = ALMANAC[plate_id]
@@ -588,12 +592,11 @@ def draw_drawer(tab, plate_id="amanita-muscaria", theme="nord", pinned=False):
     chip_txt = "pinned" if pinned else "active"
     sub_txt = _fit(f'{plate["latin"]} ({theme})', 30)
     head = [
-        f'<rect width="{DRAWER_W}" height="{h}" rx="14" fill="{PANEL}" stroke="{PANEL_LINE}" filter="url(#shadow)"/>',
-        f'<rect x="{PAD}" y="12" width="34" height="30" rx="8" fill="{WELL}"/>',
-        g_leaf(PAD + 17, 27, chip_c, 1.15),
-        tx(PAD + 44, 24, "DAYPRESS", 11, FROST, 700, attrs='letter-spacing="1.5"'),
-        tx(PAD + 44, 39, sub_txt, 11, DIM),
-        f'<rect x="{PAD + IW - 58}" y="17" width="58" height="19" rx="9.5" fill="{chip_c}" fill-opacity=".16"/>',
+        f'<rect width="{DRAWER_W}" height="{h}" rx="16" fill="{PANEL}" stroke="{PANEL_LINE}" filter="url(#shadow)"/>',
+        g_leaf(PAD + 8, 27, chip_c, 0.95),
+        tx(PAD + 26, 24, "DAYPRESS", 12, NAME, 700, attrs='letter-spacing="2"'),
+        tx(PAD + 26, 39, sub_txt, 11, DIM),
+        f'<rect x="{PAD + IW - 58}" y="17" width="58" height="19" rx="9.5" fill="{chip_c}" fill-opacity=".14"/>',
         tx(PAD + IW - 29, 30, chip_txt, 10, chip_c, 700, "middle"),
     ]
     return "".join(head + o), h, spots
@@ -899,7 +902,7 @@ tip_h = 20 + len(TIP) * 19
 tip_x = min(LEAF_X - tip_w / 2, W - 10 - tip_w)
 tip_y = BAR_Y - 10 - tip_h
 group(fade([(TIP_ON, TIP_OFF)], 0.14, 0.14), shown=False)
-add(f'<rect x="{tip_x:.1f}" y="{tip_y}" width="{tip_w:.1f}" height="{tip_h}" rx="10" fill="{PANEL}" stroke="{PANEL_LINE}" filter="url(#shadow)"/>')
+add(f'<rect x="{tip_x:.1f}" y="{tip_y}" width="{tip_w:.1f}" height="{tip_h}" rx="10" fill="{BAR_PANEL}" stroke="{BAR_LINE}" filter="url(#shadow)"/>')
 for i, s in enumerate(TIP):
     add(tx(tip_x + 12, tip_y + 25 + i * 19, s, 12, AMBER if i == 0 else DIM, 700 if i == 0 else 400))
 add("</g>")

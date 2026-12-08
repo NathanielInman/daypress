@@ -144,7 +144,7 @@ fn wrapped(text: &str, classes: &[&str]) -> gtk::Label {
 fn error_card(title: &str, detail: &str) -> gtk::Box {
     let card = gtk::Box::new(gtk::Orientation::Vertical, 4);
     card.add_css_class("card");
-    card.add_css_class("bad");
+    card.add_css_class("stop");
     card.append(&label(title, &["key-tag"]));
     card.append(&wrapped(detail, &["species-meta"]));
     card
@@ -195,6 +195,7 @@ impl Board {
         chip.set_valign(gtk::Align::Center);
 
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        header.add_css_class("header");
         header.append(&lamp);
         header.append(&who);
         header.append(&chip);
@@ -223,7 +224,7 @@ impl Board {
 
         let foot = label(
             "1-3 tabs \u{b7} n next \u{b7} p pin \u{b7} f flag \u{b7} c card \u{b7} Esc",
-            &["foot"],
+            &["footer"],
         );
 
         let panel = gtk::Box::new(gtk::Orientation::Vertical, 10);
@@ -249,7 +250,13 @@ impl Board {
                 ..defaults
             },
         );
-        drawer.window().add_css_class("daypress");
+        bar_anchor::look::install(
+            drawer.window(),
+            "daypress",
+            include_str!("style.css"),
+            Some(paths::style_file()),
+        );
+        bar_anchor::look::set_font(cfg.theme_sync.font.as_deref());
 
         let today = Local::now().date_naive();
         let d = Rc::new(Self {
@@ -391,8 +398,7 @@ impl Board {
             },
             Msg::Refresh => self.refresh(),
             Msg::Restyle => {
-                let cfg = load_config();
-                crate::theme::apply(&cfg);
+                bar_anchor::look::set_font(load_config().theme_sync.font.as_deref());
                 self.refresh();
             }
             Msg::CommandDone(failure) => {
@@ -412,15 +418,15 @@ impl Board {
         }
     }
 
-    fn show_notice(self: &Rc<Self>, text: &str, is_bad: bool) {
+    fn show_notice(self: &Rc<Self>, text: &str, is_error: bool) {
         if let Some(src) = self.notice_timer.borrow_mut().take() {
             src.remove();
         }
         self.notice.set_text(text);
-        if is_bad {
-            self.notice.add_css_class("bad");
+        if is_error {
+            self.notice.add_css_class("error");
         } else {
-            self.notice.remove_css_class("bad");
+            self.notice.remove_css_class("error");
         }
         self.notice.set_visible(!text.is_empty());
         let w = Rc::downgrade(self);
@@ -511,19 +517,18 @@ impl Board {
         let Loaded { cfg, state, .. } = loaded;
         let alm = loaded.almanac.as_ref();
         let lamp_data = loaded.lamp(today);
-        let status_cls = lamp_data.class.as_str();
-        for cls in ["pinned", "low", "error", "armed"] {
+        let (tone, chip_txt) = match lamp_data.class.as_str() {
+            "pinned" => ("caution", "pinned"),
+            "low" => ("caution", "low stock"),
+            "error" => ("stop", "error"),
+            _ => ("go", "active"),
+        };
+        for cls in ["go", "caution", "stop"] {
             self.lamp.remove_css_class(cls);
             self.chip.remove_css_class(cls);
         }
-        self.lamp.add_css_class(status_cls);
-        self.chip.add_css_class(status_cls);
-        let chip_txt = match status_cls {
-            "pinned" => "pinned",
-            "low" => "low stock",
-            "error" => "error",
-            _ => "active",
-        };
+        self.lamp.add_css_class(tone);
+        self.chip.add_css_class(tone);
         self.chip.set_text(chip_txt);
 
         let theme_name = state.theme_override.as_deref().unwrap_or(&cfg.theme);
@@ -615,10 +620,10 @@ impl Board {
         top.append(&titles);
 
         let badge = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-        badge.add_css_class("cat-badge");
+        badge.add_css_class("badge");
         badge.set_valign(gtk::Align::Start);
         badge.append(&icons::category_icon(plate.category, 13));
-        badge.append(&label(plate.category.label(), &["small"]));
+        badge.append(&label(plate.category.label(), &[]));
         top.append(&badge);
         card.append(&top);
 
@@ -630,10 +635,10 @@ impl Board {
 
         // Actions
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        actions.add_css_class("actions");
         actions.set_homogeneous(true);
 
         let b_next = gtk::Button::with_label("Next");
-        b_next.add_css_class("action");
         let w = Rc::downgrade(self);
         b_next.connect_clicked(move |_| {
             if let Some(d) = w.upgrade() {
@@ -644,7 +649,6 @@ impl Board {
         let is_flagged = flagged.is_some();
         let pinned = state.pinned_plate.is_some();
         let b_pin = gtk::Button::with_label(if pinned { "Unpin" } else { "Pin" });
-        b_pin.add_css_class("action");
         b_pin.set_sensitive(pinned || !is_flagged);
         if pinned {
             b_pin.add_css_class("active");
@@ -662,7 +666,6 @@ impl Board {
         });
 
         let b_card = gtk::Button::with_label(if show_card { "Card On" } else { "Card Off" });
-        b_card.add_css_class("action");
         if show_card {
             b_card.add_css_class("active");
         }
@@ -674,9 +677,8 @@ impl Board {
         });
 
         let b_flag = gtk::Button::with_label(if is_flagged { "Unflag" } else { "Flag" });
-        b_flag.add_css_class("action");
         if !is_flagged {
-            b_flag.add_css_class("danger");
+            b_flag.add_css_class("stop");
         }
         let w = Rc::downgrade(self);
         let pid = plate.id.clone();
@@ -697,7 +699,7 @@ impl Board {
         self.content.append(&actions);
 
         // Theme bar
-        self.content.append(&label("THEME PRESET", &["section-label"]));
+        self.content.append(&label("THEME PRESET", &["section"]));
         let trow = gtk::Box::new(gtk::Orientation::Horizontal, 4);
         trow.set_homogeneous(true);
         for (slug, lbl) in THEMES {
@@ -735,11 +737,12 @@ impl Board {
             let mt = month_theme(m);
             let count = alm.for_month(m).len();
             let b = gtk::Button::new();
+            b.add_css_class("tile");
             b.add_css_class("month-tile");
             b.set_focus_on_click(false);
             b.set_tooltip_text(Some(&format!("{} - {}", mt.name, mt.focus)));
             if m == sel_m {
-                b.add_css_class("active");
+                b.add_css_class("selected");
             }
 
             let inner = gtk::Box::new(gtk::Orientation::Vertical, 4);
@@ -777,7 +780,7 @@ impl Board {
         let year = today.year();
         self.content.append(&label(
             &format!("{} {} - {}", mt.name.to_uppercase(), year, mt.focus),
-            &["section-label"],
+            &["section"],
         ));
 
         let dgrid = gtk::Grid::new();
@@ -803,10 +806,11 @@ impl Board {
             let slot_flagged = slot_plate.is_some_and(|p| state.is_flagged(&p.id));
 
             let btn = gtk::Button::new();
+            btn.add_css_class("tile");
             btn.add_css_class("day-tile");
             btn.set_focus_on_click(false);
             if date == today {
-                btn.add_css_class("today");
+                btn.add_css_class("go");
             }
             if sel_day == Some(day) {
                 btn.add_css_class("selected");
@@ -822,16 +826,15 @@ impl Board {
             box_d.append(&num);
 
             if let Some(p) = slot_plate {
-                let dot = gtk::Label::new(None);
-                dot.set_markup(&format!(
-                    "<span foreground=\"{}\" size=\"x-small\">{}</span>",
-                    p.category.nord_hex(),
+                let dot = label(
                     if slot_flagged { "\u{25cb}" } else { "\u{25cf}" },
-                ));
+                    &["cat-dot", &icons::category_class(p.category)],
+                );
+                dot.set_xalign(0.5);
                 let note = if slot_flagged { ", flagged" } else { "" };
                 btn.set_tooltip_text(Some(&format!("{}: {} ({}){note}", mm_dd, p.latin, p.common)));
                 if slot_flagged {
-                    btn.add_css_class("flagged");
+                    btn.add_css_class("stop");
                 }
                 box_d.append(&dot);
             } else {
@@ -887,8 +890,8 @@ impl Board {
             }
 
             let btns = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            btns.add_css_class("actions");
             let b_apply = gtk::Button::with_label("Apply Today");
-            b_apply.add_css_class("action");
             b_apply.set_sensitive(!flagged);
             b_apply.set_focus_on_click(false);
             let w = Rc::downgrade(self);
@@ -899,7 +902,6 @@ impl Board {
                 }
             });
             let b_pin = gtk::Button::with_label("Pin");
-            b_pin.add_css_class("action");
             b_pin.set_sensitive(!flagged);
             b_pin.set_focus_on_click(false);
             let w = Rc::downgrade(self);
@@ -929,7 +931,7 @@ impl Board {
     }
 
     fn render_catalog(self: &Rc<Self>, alm: &Almanac, state: &State, cfg: &Config) {
-        self.content.append(&label("REPRESENTATION BIAS", &["section-label"]));
+        self.content.append(&label("REPRESENTATION BIAS", &["section"]));
         let bias_grid = gtk::Grid::new();
         bias_grid.set_column_spacing(6);
         bias_grid.set_row_spacing(6);
@@ -937,6 +939,7 @@ impl Board {
 
         for (idx, &cat) in Category::ALL.iter().enumerate() {
             let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+            row.add_css_class("well");
             row.add_css_class("bias-row");
             row.append(&icons::category_icon(cat, 13));
             let short = if cat == Category::Leaf { "Leaf" } else { cat.label() };
@@ -1020,7 +1023,7 @@ impl Board {
             let first = page * PAGE + 1;
             format!("PLATES ({first}-{} OF {})", page * PAGE + shown.len(), filtered.len())
         };
-        let count = label(&count, &["section-label"]);
+        let count = label(&count, &["section"]);
         count.set_hexpand(true);
         head.append(&count);
         if pages > 1 {
@@ -1055,13 +1058,14 @@ impl Board {
             let is_flag = state.is_flagged(&plate.id);
 
             let btn = gtk::Button::new();
+            btn.add_css_class("tile");
             btn.add_css_class("plate-card");
             btn.set_focus_on_click(false);
             if is_cur {
-                btn.add_css_class("current");
+                btn.add_css_class("go");
             }
             if is_flag {
-                btn.add_css_class("flagged");
+                btn.add_css_class("stop");
             }
 
             let card = gtk::Box::new(gtk::Orientation::Vertical, 4);

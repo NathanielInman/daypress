@@ -8,8 +8,6 @@ mod icons;
 mod linux;
 #[cfg(target_os = "linux")]
 mod runner;
-#[cfg(target_os = "linux")]
-mod theme;
 
 fn main() -> std::process::ExitCode {
     #[cfg(target_os = "linux")]

@@ -4,7 +4,7 @@ Daily vector botanical wallpapers for Wayland (`awww`) with OKLCH palette gradin
 
 ## Crates
 
-- `daypress-core`: config, XDG paths, 12-month almanac & category weights, selection state, OKLCH grader, SVG species card compositor + `resvg` rasterizer, native de-matting tracer, Waybar lamp + bar stylesheet parser. No Wayland/GTK4.
+- `daypress-core`: config, XDG paths, 12-month almanac & category weights, selection state, OKLCH grader, SVG species card compositor + `resvg` rasterizer, native de-matting tracer, Waybar lamp + bar layout reader. No Wayland/GTK4.
 - `daypress`: single CLI & Waybar module (`bar`, `toggle`, `show`, `apply`, `next`, `pin`, `ban`, `unban`, `pick`, `unpick`, `bias`, `theme`, `card`, `render`, `trace`, `status`, `list`, `calendar`, `stock-check`, `doctor`).
 - `daypress-board`: Linux GTK4 + `gtk4-layer-shell` drawer anchored via `bar-anchor`, with headless Broadway screenshot support (`GDK_BACKEND=broadway daypress-board --shot out.png [today|calendar|catalog]`).
 

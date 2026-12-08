@@ -50,18 +50,6 @@ impl Category {
         }
     }
 
-    /// Accent hex matching the Nord palette and UI mockup legend.
-    pub fn nord_hex(self) -> &'static str {
-        match self {
-            Self::Conifer => "#88c0d0",
-            Self::Fern => "#a3be8c",
-            Self::Fungi => "#ebcb8b",
-            Self::Cactus => "#8fbcbb",
-            Self::Berry => "#d08770",
-            Self::Leaf => "#b48ead",
-        }
-    }
-
     /// Compact Nerd Font / symbol badge for CLI output and tooltips.
     pub fn symbol(self) -> &'static str {
         match self {
