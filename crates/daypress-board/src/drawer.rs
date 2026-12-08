@@ -18,6 +18,7 @@ use gtk::prelude::*;
 use gtk::{gdk, glib};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -44,8 +45,8 @@ pub enum Msg {
         cmd: String,
         anchor: Option<Anchor>,
     },
+    /// What it shows may have changed: the config, the state, the almanac.
     Refresh,
-    Restyle,
     /// A `daypress` command finished, with what went wrong if it failed.
     CommandDone(Option<String>),
 }
@@ -397,10 +398,6 @@ impl Board {
                 _ => self.open(anchor),
             },
             Msg::Refresh => self.refresh(),
-            Msg::Restyle => {
-                bar_anchor::look::set_font(load_config().theme_sync.font.as_deref());
-                self.refresh();
-            }
             Msg::CommandDone(failure) => {
                 self.runner.done();
                 if let Some(text) = failure {
@@ -412,7 +409,11 @@ impl Board {
     }
 
     fn refresh(self: &Rc<Self>) {
-        *self.cfg.borrow_mut() = load_config();
+        let cfg = load_config();
+        if cfg.theme_sync.font != self.cfg.borrow().theme_sync.font {
+            bar_anchor::look::set_font(cfg.theme_sync.font.as_deref());
+        }
+        *self.cfg.borrow_mut() = cfg;
         if self.drawer.is_open() {
             self.render();
         }
@@ -1118,15 +1119,9 @@ impl Board {
         self.content.append(&grid);
     }
 
-    /// Headless screenshot capture (`GDK_BACKEND=broadway`) for docs & visual tests.
-    /// `saved` is set once the picture is on disk.
-    pub fn shoot(
-        self: &Rc<Self>,
-        out: String,
-        tab: Tab,
-        app: gtk::Application,
-        saved: Rc<Cell<bool>>,
-    ) {
+    /// Headless screenshot capture (`GDK_BACKEND=broadway`) for docs & visual tests:
+    /// opens on `tab`, saves the panel to `out` and quits.
+    pub fn shoot(self: &Rc<Self>, out: PathBuf, tab: Tab, app: gtk::Application) {
         self.shooting.set(true);
         if tab == Tab::Calendar {
             self.selected_month.set(12);
@@ -1134,41 +1129,11 @@ impl Board {
         }
         self.tab.set(tab);
         self.open(None);
-        let d = self.clone();
-        glib::timeout_add_local_once(Duration::from_millis(800), move || {
-            d.drawer.spring().settle();
-            let tries = Rc::new(Cell::new(0));
-            glib::timeout_add_local(Duration::from_millis(100), move || {
-                let widget: gtk::Widget = d.drawer.spring().clone().upcast();
-                let (wd, ht) = (widget.width(), widget.height());
-                tries.set(tries.get() + 1);
-                if wd > 0 && ht > 0 {
-                    let paintable = gtk::WidgetPaintable::new(Some(&widget));
-                    let snapshot = gtk::Snapshot::new();
-                    paintable.snapshot(&snapshot, wd as f64, ht as f64);
-                    if let (Some(node), Some(renderer)) =
-                        (snapshot.to_node(), widget.native().and_then(|n| n.renderer()))
-                    {
-                        let tex = renderer.render_texture(&node, None);
-                        match tex.save_to_png(&out) {
-                            Ok(()) => {
-                                saved.set(true);
-                                println!("{out} {wd}x{ht}");
-                            }
-                            Err(e) => eprintln!("daypress-board: {e}"),
-                        }
-                        app.quit();
-                        return glib::ControlFlow::Break;
-                    }
-                }
-                if tries.get() < 50 {
-                    glib::ControlFlow::Continue
-                } else {
-                    eprintln!("daypress-board: nothing to draw ({wd}x{ht})");
-                    app.quit();
-                    glib::ControlFlow::Break
-                }
-            });
-        });
+        self.drawer.shoot(out, Duration::from_millis(800), app);
+    }
+
+    /// Gives the mouse binds back to the compositor and quits.
+    pub fn quit(&self, app: &gtk::Application) {
+        self.drawer.quit(app);
     }
 }
