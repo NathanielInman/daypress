@@ -178,7 +178,7 @@ The drawer has the same colors as every other drawer in the suite (bar-anchor's 
 font = "Iosevka"
 ```
 
-GTK4 CSS in `~/.config/bar-anchor/style.css` restyles every drawer at once (redefine an `@define-color ba_*` token to recolor them all), and `~/.config/daypress/style.css` this one alone. Both load when the drawer starts.
+GTK4 CSS in `~/.config/bar-anchor/style.css` restyles every drawer at once (redefine an `@define-color ba_*` token to recolor them all), and `~/.config/daypress/style.css` this one alone. An edit to either applies at once, with the drawer open.
 
 ## License
 
