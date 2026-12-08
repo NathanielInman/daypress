@@ -9,13 +9,13 @@ members = [
 [workspace.package]
 version = "0.2.1"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.92"
 license = "MIT"
 repository = "https://github.com/NathanielInman/daypress"
 authors = ["Nathaniel Inman"]
 
 [workspace.dependencies]
-bar-anchor = { git = "https://github.com/NathanielInman/bar-anchor", tag = "v0.3.2" }
+bar-anchor = { git = "https://github.com/NathanielInman/bar-anchor", tag = "v0.4.0" }
 anyhow = "1"
 async-channel = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }

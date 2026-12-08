@@ -1,13 +1,11 @@
 //! GTK4 Layer-Shell drawer UI for `daypress`: Today, Calendar, and Catalog.
 
-use crate::anim::{Motion, Spring};
 use crate::icons;
-use crate::linux::{find_monitor, load_config};
+use crate::linux::load_config;
 use crate::runner::Runner;
-use crate::stage::Stage;
 use async_channel::Sender;
 use bar_anchor::Anchor;
-use bar_anchor::outside::Outside;
+use bar_anchor::drawer::{Close, Drawer, Opening, Options, ToggleAction};
 use chrono::{Datelike, Local, NaiveDate};
 use daypress_core::almanac::{Almanac, Category, Plate, month_theme};
 use daypress_core::config::Config;
@@ -18,7 +16,6 @@ use daypress_core::render::{self, options_from_config};
 use daypress_core::state::{State, mm_dd_key};
 use gtk::prelude::*;
 use gtk::{gdk, glib};
-use gtk4_layer_shell::{Edge as LsEdge, Layer, LayerShell};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -103,15 +100,10 @@ fn mtime(path: &std::path::Path) -> Option<SystemTime> {
     std::fs::metadata(path).ok().and_then(|m| m.modified().ok())
 }
 
-pub struct Drawer {
-    pub window: gtk::ApplicationWindow,
-    /// Closes the drawer on an outside press, which still lands. Only a
-    /// layer surface has one.
-    outside: Option<Rc<Outside>>,
+pub struct Board {
+    /// The window, its placement, the open motion and the click outside.
+    drawer: Rc<Drawer>,
     runner: Runner,
-    stage: Stage,
-    spring: Spring,
-    visible: Cell<bool>,
     cfg: RefCell<Config>,
     tab: Cell<Tab>,
     tabs: Vec<(Tab, gtk::Button)>,
@@ -185,22 +177,10 @@ fn resolve_active_plate<'a>(
     state.resolve_plate(almanac, today, cfg.cycle).map(|c| c.plate)
 }
 
-impl Drawer {
-    pub fn new(app: &gtk::Application, tx: Sender<Msg>, layer: bool) -> Rc<Self> {
+impl Board {
+    /// `shot` builds a plain window that leaves the other drawers alone.
+    pub fn new(app: &gtk::Application, tx: Sender<Msg>, shot: bool) -> Rc<Self> {
         let cfg = load_config();
-        let window = gtk::ApplicationWindow::new(app);
-        window.add_css_class("daypress");
-        window.set_decorated(false);
-        window.set_title(Some("Daypress"));
-        if layer {
-            window.init_layer_shell();
-            window.set_layer(Layer::Overlay);
-            window.set_namespace(Some("daypress"));
-            for e in [LsEdge::Top, LsEdge::Bottom, LsEdge::Left, LsEdge::Right] {
-                window.set_anchor(e, true);
-            }
-            window.set_exclusive_zone(0);
-        }
 
         let lamp = label(LEAF, &["lamp"]);
         lamp.set_valign(gtk::Align::Center);
@@ -254,20 +234,27 @@ impl Drawer {
         panel.append(&scroll);
         panel.append(&foot);
 
-        let width = cfg.bar.drawer_width.max(404) as f64;
-        let spring = Spring::new(&panel, Motion::PANEL);
-        let stage = Stage::new(&spring, width, DRAWER_MAX_HEIGHT, DRAWER_GAP);
-        window.set_child(Some(&stage));
+        let width = cfg.bar.drawer_width.max(404);
+        let defaults = Options::new("daypress", "Daypress");
+        let drawer = Drawer::new(
+            app,
+            &panel,
+            Options {
+                layer: defaults.layer && !shot,
+                plain_size: (width + 48, 980),
+                join_drawers: !shot && !paths::is_isolated(),
+                width: width as f64,
+                max_height: DRAWER_MAX_HEIGHT,
+                gap: DRAWER_GAP,
+                ..defaults
+            },
+        );
+        drawer.window().add_css_class("daypress");
 
         let today = Local::now().date_naive();
-        let outside = layer.then(|| Outside::new(&window, "daypress"));
         let d = Rc::new(Self {
-            window,
-            outside,
+            drawer,
             runner: Runner::new(tx),
-            stage,
-            spring,
-            visible: Cell::new(false),
             cfg: RefCell::new(cfg),
             tab: Cell::new(Tab::Today),
             tabs,
@@ -291,30 +278,6 @@ impl Drawer {
     }
 
     fn connect(self: &Rc<Self>) {
-        let w = Rc::downgrade(self);
-        self.stage.connect_outside(move || {
-            if let Some(d) = w.upgrade() {
-                d.hide();
-            }
-        });
-        if let Some(outside) = &self.outside {
-            let w = Rc::downgrade(self);
-            outside.connect(move || {
-                if let Some(d) = w.upgrade() {
-                    d.hide();
-                }
-            });
-        }
-        let w = Rc::downgrade(self);
-        self.stage.connect_placed(move |(x, y)| {
-            if let Some(d) = w.upgrade() {
-                d.spring.set_origin(x, y);
-                if let Some(o) = &d.outside {
-                    o.placed(d.stage.rect());
-                }
-            }
-        });
-
         for (tab, b) in &self.tabs {
             let w = Rc::downgrade(self);
             let tab = *tab;
@@ -349,12 +312,12 @@ impl Drawer {
                 d.held_key.set(None);
             }
         });
-        self.window.add_controller(keys);
+        self.drawer.window().add_controller(keys);
     }
 
     fn on_key(self: &Rc<Self>, key: gdk::Key) -> glib::Propagation {
         match key {
-            gdk::Key::Escape => self.hide(),
+            gdk::Key::Escape => self.hide(Close::Escape),
             gdk::Key::_1 => self.set_tab(Tab::Today),
             gdk::Key::_2 => self.set_tab(Tab::Calendar),
             gdk::Key::_3 => self.set_tab(Tab::Catalog),
@@ -414,17 +377,16 @@ impl Drawer {
 
     pub fn handle(self: &Rc<Self>, msg: Msg) {
         match msg {
-            Msg::OtherDrawerOpened => self.hide(),
+            Msg::OtherDrawerOpened => self.hide(Close::OtherDrawer),
             Msg::Control { cmd, anchor } => match cmd.as_str() {
-                "toggle" => {
-                    if self.visible.get() {
-                        self.hide();
-                    } else if !self.swallow_toggle() {
-                        self.open(anchor);
-                    }
-                }
+                // One view: a toggle while open closes it.
+                "toggle" => match self.drawer.toggle(true) {
+                    ToggleAction::Hide => self.hide(Close::Asked),
+                    ToggleAction::Open | ToggleAction::Switch => self.open(anchor),
+                    ToggleAction::Ignore => {}
+                },
                 "show" => self.open(anchor),
-                "hide" => self.hide(),
+                "hide" => self.hide(Close::Asked),
                 _ => self.open(anchor),
             },
             Msg::Refresh => self.refresh(),
@@ -445,7 +407,7 @@ impl Drawer {
 
     fn refresh(self: &Rc<Self>) {
         *self.cfg.borrow_mut() = load_config();
-        if self.visible.get() {
+        if self.drawer.is_open() {
             self.render();
         }
     }
@@ -473,54 +435,20 @@ impl Drawer {
     }
 
     fn open(self: &Rc<Self>, anchor: Option<Anchor>) {
-        if let Some(o) = &self.outside {
-            o.opened();
-        }
-        if let Some(name) = anchor.as_ref().and_then(|a| a.monitor.clone())
-            && let Some(m) = find_monitor(&name)
-        {
-            self.window.set_monitor(Some(&m));
-        }
-        self.stage.set_anchor(anchor);
-        let was_visible = self.visible.replace(true);
-        if !was_visible && !self.shooting.get() {
-            let today = Local::now().date_naive();
-            self.selected_month.set(today.month());
-            self.selected_day.set(Some((today.month(), today.day())));
-            self.held_key.set(None);
-        }
-        self.render();
-        self.window.set_visible(true);
-        self.window.present();
-        if !was_visible && !self.shooting.get() {
-            if !paths::is_isolated() {
-                bar_anchor::drawers::opened("daypress");
+        let d = self.clone();
+        self.drawer.open(anchor, move |opening| {
+            if opening == Opening::Fresh && !d.shooting.get() {
+                let today = Local::now().date_naive();
+                d.selected_month.set(today.month());
+                d.selected_day.set(Some((today.month(), today.day())));
+                d.held_key.set(None);
             }
-            self.spring.play_in(0);
-        }
-    }
-
-    /// Whether a toggle is the rest of the click on the bar icon that closed
-    /// the drawer.
-    fn swallow_toggle(&self) -> bool {
-        self.outside.as_ref().is_some_and(|o| o.swallow_toggle())
-    }
-
-    fn hide(self: &Rc<Self>) {
-        if !self.visible.replace(false) {
-            return;
-        }
-        if let Some(o) = &self.outside {
-            o.closing();
-        }
-        let w = Rc::downgrade(self);
-        self.spring.play_out(move || {
-            if let Some(d) = w.upgrade()
-                && !d.visible.get()
-            {
-                d.window.set_visible(false);
-            }
+            d.render();
         });
+    }
+
+    fn hide(self: &Rc<Self>, why: Close) {
+        self.drawer.close(why);
     }
 
     fn set_tab(self: &Rc<Self>, tab: Tab) {
@@ -1201,15 +1129,13 @@ impl Drawer {
             self.selected_day.set(Some((12, 6)));
         }
         self.tab.set(tab);
-        let width = self.cfg.borrow().bar.drawer_width.max(404) + 48;
-        self.window.set_default_size(width, 980);
         self.open(None);
         let d = self.clone();
         glib::timeout_add_local_once(Duration::from_millis(800), move || {
-            d.spring.settle();
+            d.drawer.spring().settle();
             let tries = Rc::new(Cell::new(0));
             glib::timeout_add_local(Duration::from_millis(100), move || {
-                let widget: gtk::Widget = d.spring.clone().upcast();
+                let widget: gtk::Widget = d.drawer.spring().clone().upcast();
                 let (wd, ht) = (widget.width(), widget.height());
                 tries.set(tries.get() + 1);
                 if wd > 0 && ht > 0 {
