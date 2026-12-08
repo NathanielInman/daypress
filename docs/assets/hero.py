@@ -584,7 +584,7 @@ def draw_drawer(tab, plate_id="amanita-muscaria", theme="nord", pinned=False):
 
     foot = end + 24
     o.append(f'<line x1="{PAD}" y1="{foot - 15}" x2="{PAD + IW}" y2="{foot - 15}" stroke="{PANEL_LINE}"/>')
-    o.append(tx(PAD + 4, foot, "1-3 tabs \u00b7 n next \u00b7 p pin \u00b7 f flag \u00b7 c card \u00b7 Esc", 10.5, DIM))
+    o.append(tx(PAD + 4, foot, "1-3 tabs \u00b7 n next \u00b7 p pin \u00b7 f flag \u00b7 c card \u00b7 Esc close", 10.5, DIM))
     h = foot + 12
 
     plate = ALMANAC[plate_id]

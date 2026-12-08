@@ -38,6 +38,8 @@ Clicking the leaf lamp (`󰌪`) in Waybar opens the GTK4 Layer-Shell drawer anch
 |---|---|---|
 | ![Today tab](docs/assets/examples/board-today.png) | ![Calendar tab](docs/assets/examples/board-calendar.png) | ![Catalog tab](docs/assets/examples/board-catalog.png) |
 
+Its keys are the ones every drawer in the suite shares: `Tab`, `Shift+Tab` or `1`-`3` switch tabs and `Esc` closes it. Its own letters are `n` (next plate), `p` (pin), `f` (flag, pressed twice) and `c` (species card on or off); they never fire with Ctrl, Alt or Super held, and holding one acts once.
+
 ---
 
 ## Architecture

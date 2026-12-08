@@ -6,6 +6,8 @@ use crate::runner::Runner;
 use async_channel::Sender;
 use bar_anchor::Anchor;
 use bar_anchor::drawer::{Close, Drawer, Opening, Options, ToggleAction};
+use bar_anchor::keys::{self, Nav, NavKeys, Press};
+use bar_anchor::widgets::{self, Again, Footer, Header, Notice, Status, Tabs, Tone, label};
 use chrono::{Datelike, Local, NaiveDate};
 use daypress_core::almanac::{Almanac, Category, Plate, month_theme};
 use daypress_core::config::Config;
@@ -24,8 +26,6 @@ use std::time::{Duration, Instant, SystemTime};
 
 const DRAWER_MAX_HEIGHT: f64 = 0.80;
 const DRAWER_GAP: f64 = 8.0;
-/// How long a first `f` waits for the second that confirms it.
-const CONFIRM: Duration = Duration::from_secs(4);
 /// Plates on one catalog page.
 const PAGE: usize = 16;
 /// Previews kept; enough for the whole catalog in one theme.
@@ -59,15 +59,13 @@ pub enum Tab {
 }
 
 impl Tab {
-    const ALL: [Tab; 3] = [Tab::Today, Tab::Calendar, Tab::Catalog];
-    fn label(self) -> &'static str {
-        match self {
-            Tab::Today => "Today",
-            Tab::Calendar => "Calendar",
-            Tab::Catalog => "Catalog",
-        }
-    }
+    const ALL: [(Tab, &'static str); 3] =
+        [(Tab::Today, "Today"), (Tab::Calendar, "Calendar"), (Tab::Catalog, "Catalog")];
 }
+
+/// The keys the footer lists.
+const HINTS: [(&str, &str); 6] =
+    [("1-3", "tabs"), ("n", "next"), ("p", "pin"), ("f", "flag"), ("c", "card"), ("Esc", "close")];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum CatFilter {
@@ -107,39 +105,23 @@ pub struct Board {
     runner: Runner,
     cfg: RefCell<Config>,
     tab: Cell<Tab>,
-    tabs: Vec<(Tab, gtk::Button)>,
-    lamp: gtk::Label,
-    sub: gtk::Label,
-    chip: gtk::Label,
-    notice: gtk::Label,
+    tabs: Tabs<Tab>,
+    header: Header,
+    notice: Notice,
     content: gtk::Box,
     selected_month: Cell<u32>,
     selected_day: Cell<Option<(u32, u32)>>,
     filter: Cell<CatFilter>,
     page: Cell<usize>,
-    /// The plate the first `f` named, and when.
-    flag_armed: RefCell<Option<(String, Instant)>>,
-    /// The shortcut still held down, so its repeats don't run it again.
-    held_key: Cell<Option<gdk::Key>>,
-    notice_timer: RefCell<Option<glib::SourceId>>,
+    /// The plate the first `f` named, which a second `f` flags.
+    flag_again: RefCell<Again>,
     textures: RefCell<HashMap<PreviewKey, gdk::MemoryTexture>>,
     shooting: Cell<bool>,
 }
 
-fn label(text: &str, classes: &[&str]) -> gtk::Label {
-    let l = gtk::Label::new(Some(text));
-    l.set_xalign(0.0);
-    for c in classes {
-        l.add_css_class(c);
-    }
-    l
-}
-
+/// All of `text`, wrapped.
 fn wrapped(text: &str, classes: &[&str]) -> gtk::Label {
-    let l = label(text, classes);
-    l.set_wrap(true);
-    l.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-    l
+    widgets::wrapped(text, classes, None)
 }
 
 fn error_card(title: &str, detail: &str) -> gtk::Box {
@@ -183,39 +165,12 @@ impl Board {
     pub fn new(app: &gtk::Application, tx: Sender<Msg>, shot: bool) -> Rc<Self> {
         let cfg = load_config();
 
-        let lamp = label(LEAF, &["lamp"]);
-        lamp.set_valign(gtk::Align::Center);
-        let brand = label("DAYPRESS", &["brand"]);
-        let sub = label("Daily botanical plates", &["sub"]);
-        sub.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        let who = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        who.set_hexpand(true);
-        who.append(&brand);
-        who.append(&sub);
-        let chip = label("armed", &["chip"]);
-        chip.set_valign(gtk::Align::Center);
-
-        let header = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        header.add_css_class("header");
-        header.append(&lamp);
-        header.append(&who);
-        header.append(&chip);
-
-        let notice = wrapped("", &["notice"]);
-        notice.set_visible(false);
-
-        let tabrow = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        tabrow.add_css_class("tabs");
-        tabrow.set_homogeneous(true);
-        let tabs: Vec<(Tab, gtk::Button)> = Tab::ALL
-            .iter()
-            .map(|t| {
-                let b = gtk::Button::with_label(t.label());
-                b.set_focus_on_click(false);
-                tabrow.append(&b);
-                (*t, b)
-            })
-            .collect();
+        let header = Header::new("DAYPRESS");
+        header.lamp.set_text(LEAF);
+        header.set_sub("Daily botanical plates");
+        let notice = Notice::new();
+        let tabs = Tabs::new(&Tab::ALL, false);
+        tabs.select(Tab::Today);
 
         let content = gtk::Box::new(gtk::Orientation::Vertical, 10);
         let scroll = gtk::ScrolledWindow::new();
@@ -223,18 +178,16 @@ impl Board {
         scroll.set_propagate_natural_height(true);
         scroll.set_child(Some(&content));
 
-        let foot = label(
-            "1-3 tabs \u{b7} n next \u{b7} p pin \u{b7} f flag \u{b7} c card \u{b7} Esc",
-            &["footer"],
-        );
+        let footer = Footer::new();
+        footer.set_hints(&HINTS);
 
         let panel = gtk::Box::new(gtk::Orientation::Vertical, 10);
         panel.add_css_class("panel");
-        panel.append(&header);
-        panel.append(&notice);
-        panel.append(&tabrow);
+        panel.append(&header.root);
+        panel.append(notice.widget());
+        panel.append(tabs.widget());
         panel.append(&scroll);
-        panel.append(&foot);
+        panel.append(footer.widget());
 
         let width = cfg.bar.drawer_width.max(404);
         let defaults = Options::new("daypress", "Daypress");
@@ -266,18 +219,14 @@ impl Board {
             cfg: RefCell::new(cfg),
             tab: Cell::new(Tab::Today),
             tabs,
-            lamp,
-            sub,
-            chip,
+            header,
             notice,
             content,
             selected_month: Cell::new(today.month()),
             selected_day: Cell::new(Some((today.month(), today.day()))),
             filter: Cell::new(CatFilter::All),
             page: Cell::new(0),
-            flag_armed: RefCell::new(None),
-            held_key: Cell::new(None),
-            notice_timer: RefCell::new(None),
+            flag_again: RefCell::new(Again::default()),
             textures: RefCell::new(HashMap::new()),
             shooting: Cell::new(false),
         });
@@ -286,49 +235,46 @@ impl Board {
     }
 
     fn connect(self: &Rc<Self>) {
-        for (tab, b) in &self.tabs {
-            let w = Rc::downgrade(self);
-            let tab = *tab;
-            b.connect_clicked(move |_| {
-                if let Some(d) = w.upgrade() {
-                    d.set_tab(tab);
-                }
-            });
-        }
-
-        let keys = gtk::EventControllerKey::new();
         let w = Rc::downgrade(self);
-        keys.connect_key_pressed(move |_, key, _, mods| {
-            let Some(d) = w.upgrade() else { return glib::Propagation::Proceed };
-            let chord = gdk::ModifierType::CONTROL_MASK
-                | gdk::ModifierType::ALT_MASK
-                | gdk::ModifierType::SUPER_MASK
-                | gdk::ModifierType::META_MASK
-                | gdk::ModifierType::HYPER_MASK;
-            if mods.intersects(chord) {
-                return glib::Propagation::Proceed;
-            }
-            let repeat = d.held_key.replace(Some(key)) == Some(key);
-            if repeat && matches!(key, gdk::Key::n | gdk::Key::p | gdk::Key::f | gdk::Key::c) {
-                return glib::Propagation::Stop;
-            }
-            d.on_key(key)
-        });
-        let w = Rc::downgrade(self);
-        keys.connect_key_released(move |_, _, _, _| {
+        self.tabs.connect_selected(move |tab| {
             if let Some(d) = w.upgrade() {
-                d.held_key.set(None);
+                d.set_tab(tab);
             }
         });
-        self.drawer.window().add_controller(keys);
+        // A first `f` does not carry over to the next time it opens.
+        let w = Rc::downgrade(self);
+        self.drawer.on_close(move |_| {
+            if let Some(d) = w.upgrade() {
+                d.flag_again.borrow_mut().reset();
+            }
+        });
+        let w = Rc::downgrade(self);
+        keys::attach(self.drawer.window(), move |press| match w.upgrade() {
+            Some(d) => d.on_key(press),
+            None => glib::Propagation::Proceed,
+        });
     }
 
-    fn on_key(self: &Rc<Self>, key: gdk::Key) -> glib::Propagation {
-        match key {
-            gdk::Key::Escape => self.hide(Close::Escape),
-            gdk::Key::_1 => self.set_tab(Tab::Today),
-            gdk::Key::_2 => self.set_tab(Tab::Calendar),
-            gdk::Key::_3 => self.set_tab(Tab::Catalog),
+    /// The shared keys (Esc, Tab, Shift+Tab, 1-3) and the drawer's letters.
+    /// Chords never get here, and a held letter acts once.
+    fn on_key(self: &Rc<Self>, press: Press) -> glib::Propagation {
+        if let Some(nav) = press.nav(NavKeys { tabs: self.tabs.count(), ..NavKeys::default() }) {
+            let to = match nav {
+                Nav::Close | Nav::Back => {
+                    self.hide(Close::Escape);
+                    None
+                }
+                Nav::Tab(i) => self.tabs.nth(i),
+                Nav::NextTab => self.tabs.step(1),
+                Nav::PrevTab => self.tabs.step(-1),
+                Nav::Filter => None,
+            };
+            if let Some(tab) = to {
+                self.set_tab(tab);
+            }
+            return glib::Propagation::Stop;
+        }
+        match press.key {
             gdk::Key::n | gdk::Key::p | gdk::Key::f | gdk::Key::c if self.runner.busy() => {}
             gdk::Key::n => self.send_cli(["next"]),
             gdk::Key::p => self.send_cli(["pin"]),
@@ -363,16 +309,15 @@ impl Board {
             return;
         };
         if loaded.state.is_flagged(&plate.id) {
-            self.show_notice(&format!("{} is already flagged", plate.latin), false);
+            self.show_notice(&format!("{} is already flagged", plate.latin), Tone::Info);
             return;
         }
-        let armed = self.flag_armed.borrow_mut().take();
-        if armed.is_some_and(|(id, at)| id == plate.id && at.elapsed() < CONFIRM) {
-            self.show_notice("", false);
+        let confirmed = self.flag_again.borrow_mut().press(&plate.id, Instant::now());
+        if confirmed {
+            self.notice.end_flash();
             self.send_cli(["ban", &plate.id, "--reason", "flagged via board"]);
         } else {
-            *self.flag_armed.borrow_mut() = Some((plate.id.clone(), Instant::now()));
-            self.show_notice(&format!("Press f again to flag {}", plate.latin), false);
+            self.show_notice(&format!("Press f again to flag {}", plate.latin), Tone::Info);
         }
     }
 
@@ -401,7 +346,7 @@ impl Board {
             Msg::CommandDone(failure) => {
                 self.runner.done();
                 if let Some(text) = failure {
-                    self.show_notice(&text, true);
+                    self.show_notice(&text, Tone::Error);
                 }
                 self.refresh();
             }
@@ -419,26 +364,9 @@ impl Board {
         }
     }
 
-    fn show_notice(self: &Rc<Self>, text: &str, is_error: bool) {
-        if let Some(src) = self.notice_timer.borrow_mut().take() {
-            src.remove();
-        }
-        self.notice.set_text(text);
-        if is_error {
-            self.notice.add_css_class("error");
-        } else {
-            self.notice.remove_css_class("error");
-        }
-        self.notice.set_visible(!text.is_empty());
-        let w = Rc::downgrade(self);
-        let id = glib::timeout_add_local_once(CONFIRM, move || {
-            if let Some(d) = w.upgrade() {
-                // A timer that has fired must not be removed again.
-                d.notice_timer.borrow_mut().take();
-                d.notice.set_visible(false);
-            }
-        });
-        *self.notice_timer.borrow_mut() = Some(id);
+    /// A passing line over the tabs: 4 s, or 8 s for what went wrong.
+    fn show_notice(&self, text: &str, tone: Tone) {
+        self.notice.flash(text, tone, tone.lasts());
     }
 
     fn open(self: &Rc<Self>, anchor: Option<Anchor>) {
@@ -448,7 +376,6 @@ impl Board {
                 let today = Local::now().date_naive();
                 d.selected_month.set(today.month());
                 d.selected_day.set(Some((today.month(), today.day())));
-                d.held_key.set(None);
             }
             d.render();
         });
@@ -508,41 +435,29 @@ impl Board {
         Some(tex)
     }
 
-    fn clear_content(&self) {
-        while let Some(child) = self.content.first_child() {
-            self.content.remove(&child);
-        }
-    }
-
     fn update_header(&self, loaded: &Loaded, today: NaiveDate) {
         let Loaded { cfg, state, .. } = loaded;
         let alm = loaded.almanac.as_ref();
         let lamp_data = loaded.lamp(today);
-        let (tone, chip_txt) = match lamp_data.class.as_str() {
-            "pinned" => ("caution", "pinned"),
-            "low" => ("caution", "low stock"),
-            "error" => ("stop", "error"),
-            _ => ("go", "active"),
+        let (tone, chip) = match lamp_data.class.as_str() {
+            "pinned" => (Status::Caution, "pinned"),
+            "low" => (Status::Caution, "low stock"),
+            "error" => (Status::Stop, "error"),
+            _ => (Status::Go, "active"),
         };
-        for cls in ["go", "caution", "stop"] {
-            self.lamp.remove_css_class(cls);
-            self.chip.remove_css_class(cls);
-        }
-        self.lamp.add_css_class(tone);
-        self.chip.add_css_class(tone);
-        self.chip.set_text(chip_txt);
+        self.header.set_tone(tone, chip);
 
         let theme_name = state.theme_override.as_deref().unwrap_or(&cfg.theme);
         if !loaded.errors.is_empty() {
-            self.sub.set_text("Setup needs attention");
+            self.header.set_sub("Setup needs attention");
         } else if let Some(a) = alm
             && let Some(p) = resolve_active_plate(a, state, cfg, today)
         {
-            self.sub.set_text(&format!("{} ({})", p.latin, theme_name));
+            self.header.set_sub(&format!("{} ({})", p.latin, theme_name));
         } else if let Some(a) = alm {
-            self.sub.set_text(&format!("{} plates ready ({})", a.plates.len(), theme_name));
+            self.header.set_sub(&format!("{} plates ready ({})", a.plates.len(), theme_name));
         } else {
-            self.sub.set_text("No plates directory found");
+            self.header.set_sub("No plates directory found");
         }
     }
 
@@ -552,15 +467,9 @@ impl Board {
 
         self.update_header(&loaded, today);
         let cur_tab = self.tab.get();
-        for (t, b) in &self.tabs {
-            if *t == cur_tab {
-                b.add_css_class("active");
-            } else {
-                b.remove_css_class("active");
-            }
-        }
+        self.tabs.select(cur_tab);
 
-        self.clear_content();
+        widgets::clear(&self.content);
         let Loaded { cfg, state, almanac, errors, .. } = &loaded;
         if let Some(e) = &state.last_error {
             self.content.append(&error_card("LAST APPLY FAILED", e));
@@ -827,11 +736,7 @@ impl Board {
             box_d.append(&num);
 
             if let Some(p) = slot_plate {
-                let dot = label(
-                    if slot_flagged { "\u{25cb}" } else { "\u{25cf}" },
-                    &["cat-dot", &icons::category_class(p.category)],
-                );
-                dot.set_xalign(0.5);
+                let dot = icons::category_dot(p.category, slot_flagged);
                 let note = if slot_flagged { ", flagged" } else { "" };
                 btn.set_tooltip_text(Some(&format!("{}: {} ({}){note}", mm_dd, p.latin, p.common)));
                 if slot_flagged {
