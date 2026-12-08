@@ -35,7 +35,7 @@ Set all of these to test without touching the live desktop setup:
 
 ## Release
 
-Set `version` in `Cargo.toml`, run `cargo update --workspace`, commit as `chore(release): X.Y.Z`, then push a `vX.Y.Z` tag. `release.yml` builds and publishes it.
+Set `version` in `Cargo.toml`, run `cargo update --workspace`, commit as `chore(release): X.Y.Z`, then push a `vX.Y.Z` tag. `release.yml` calls bar-anchor's shared release workflow, which builds and publishes it with the plates in each archive. CI and the release build gtk4-layer-shell with bar-anchor's `gtk4-layer-shell` action.
 
 ## Local install
 
@@ -60,11 +60,13 @@ what a port still owes; the pre-push hook and dot-files' nightly platform
 sweep hold it to `platforms`.
 
 - Turn the hook on once per clone: `git config core.hooksPath .githooks`.
-  Before a push it runs clippy for every platform listed (needs
-  `rustup target add x86_64-pc-windows-gnu aarch64-apple-darwin` and, for
-  crates with C code, `mingw-w64-gcc`). A failure there is a broken build on
-  that platform, or a platform it has no target for: fix it, don't push past
-  it with `--no-verify`.
+  `.githooks/pre-push` is a verbatim copy of bar-anchor's `tools/pre-push`
+  (change it there and copy it back). Before a push it runs rustfmt, then
+  clippy for every platform listed: the host natively, the others with
+  `--target` (`rustup target add x86_64-pc-windows-gnu aarch64-apple-darwin`
+  and, for crates with C code, `mingw-w64-gcc`; a platform without its
+  target is skipped). A failure there is a broken build on that platform:
+  fix it, don't push past it with `--no-verify`.
 - Code for one platform goes behind `#[cfg(...)]`, helpers included: a
   function only Linux calls is dead code on Windows, and `-D warnings` fails
   the build there.

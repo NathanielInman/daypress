@@ -7,71 +7,16 @@ on:
 permissions:
   contents: read
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
-  build:
-    name: build ${{ matrix.target }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - name: The tag names this version
-        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: stable
-          targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: ${{ matrix.target }}
-      - name: Linux libraries
-        timeout-minutes: 10
-        run: .github/scripts/gtk4-layer-shell.sh
-      - name: Build
-        env:
-          PKG_CONFIG_PATH: /usr/local/lib/x86_64-linux-gnu/pkgconfig:/usr/local/lib/aarch64-linux-gnu/pkgconfig:/usr/local/lib/pkgconfig
-        run: cargo build --release --locked --target ${{ matrix.target }} -p daypress -p daypress-board
-      - name: Package
-        run: |
-          mkdir dist
-          cp target/${{ matrix.target }}/release/daypress target/${{ matrix.target }}/release/daypress-board dist/
-          cp -r plates README.md LICENSE dist/
-          tar -czf "daypress-${{ matrix.target }}.tar.gz" -C dist .
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: daypress-${{ matrix.target }}
-          path: daypress-${{ matrix.target }}.tar.gz
-
+  # bar-anchor's release, the one every drawer app shares: checks the tag is
+  # the Cargo version, builds both Linux targets, packs the binaries with the
+  # plates, README and LICENSE, and publishes with SHA256SUMS.
   release:
-    needs: build
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    uses: NathanielInman/bar-anchor/.github/workflows/release.yml@v0.4.0
     permissions:
       contents: write
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          path: artifacts
-          merge-multiple: true
-      - name: Checksums
-        run: |
-          cd artifacts
-          sha256sum daypress-* > SHA256SUMS
-          cat SHA256SUMS
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" artifacts/* \
-            --title "Daypress ${GITHUB_REF_NAME#v}" \
-            --generate-notes \
-            --verify-tag
+    with:
+      name: daypress
+      bins: daypress daypress-board
+      build-args: -p daypress -p daypress-board
+      include: plates
